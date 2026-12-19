@@ -1,0 +1,83 @@
+import Foundation
+
+/// Trash helpers. Deletions are moved to a trash folder instead of being hard-deleted when
+/// `keepDeletedVersions` is enabled.
+public enum Trash {
+    public static let destinationFolderName = "_SyncFoldr Trash"
+
+    /// Timestamp used in trash/conflict folder names: `YYYY-MM-DD HH-mm-ss`.
+    public static func timestampString(_ date: Date = Date(), timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
+        return formatter.string(from: date)
+    }
+
+    public static func sanitizeJobName(_ name: String) -> String {
+        var result = ""
+        for ch in name {
+            if ch == "/" || ch == ":" || ch == "\0" || ch == "\n" {
+                result.append("-")
+            } else {
+                result.append(ch)
+            }
+        }
+        result = result.trimmingCharacters(in: .whitespacesAndNewlines)
+        if result.isEmpty || result == "." || result == ".." { return "Sync" }
+        return result
+    }
+
+    /// Destination-side trash relative path:
+    /// `_SyncFoldr Trash/<job name>/<YYYY-MM-DD HH-mm-ss>/<relPath>`
+    public static func destinationTrashRelativePath(jobName: String, timestamp: String, relativePath: String) -> String {
+        let job = sanitizeJobName(jobName)
+        return "\(destinationFolderName)/\(job)/\(timestamp)/\(relativePath)"
+    }
+
+    /// Source-side trash URL:
+    /// `~/Library/Application Support/SyncFoldr/trash/<jobID>/<timestamp>/<relPath>`
+    public static func sourceTrashURL(baseDirectory: URL = AppPaths.defaultBaseDirectory,
+                                      jobID: UUID,
+                                      timestamp: String,
+                                      relativePath: String) -> URL {
+        baseDirectory
+            .appendingPathComponent("trash", isDirectory: true)
+            .appendingPathComponent(jobID.uuidString, isDirectory: true)
+            .appendingPathComponent(timestamp, isDirectory: true)
+            .appendingPathComponent(relativePath)
+    }
+
+    /// Moves a local source file to the source trash. Never hard-deletes. Returns the new URL.
+    @discardableResult
+    public static func moveLocalSourceFile(from sourceURL: URL,
+                                           baseDirectory: URL = AppPaths.defaultBaseDirectory,
+                                           jobID: UUID,
+                                           timestamp: String,
+                                           relativePath: String) throws -> URL {
+        guard PathValidator.isSafeRelativePath(relativePath) else {
+            throw PathValidationError.invalidRelativePath(relativePath)
+        }
+        var destination = sourceTrashURL(baseDirectory: baseDirectory, jobID: jobID,
+                                         timestamp: timestamp, relativePath: relativePath)
+        let fm = FileManager.default
+        var suffix = 2
+        while fm.fileExists(atPath: destination.path) {
+            let ext = destination.pathExtension
+            let stem = destination.deletingPathExtension().lastPathComponent
+            let parent = destination.deletingLastPathComponent()
+            let newName = ext.isEmpty ? "\(stem) \(suffix)" : "\(stem) \(suffix).\(ext)"
+            destination = parent.appendingPathComponent(newName)
+            suffix += 1
+            if suffix > 1000 { break }
+        }
+        try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            try fm.moveItem(at: sourceURL, to: destination)
+        } catch {
+            try fm.copyItem(at: sourceURL, to: destination)
+            try fm.removeItem(at: sourceURL)
+        }
+        return destination
+    }
+}
