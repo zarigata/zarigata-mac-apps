@@ -32,7 +32,7 @@ if ! swift build -c release --product "$APP_NAME" 2>/tmp/syncfoldr-build.log; th
     if [[ -n "$FALLBACK_SDK" ]]; then
       echo "    default SDK lacks SwiftUIMacros; retrying with $(basename "$FALLBACK_SDK")"
       SWIFT_SDK_ARGS=(--sdk "$FALLBACK_SDK")
-      swift build -c release --product "$APP_NAME" "${SWIFT_SDK_ARGS[@]}"
+      swift build -c release --product "$APP_NAME" ${SWIFT_SDK_ARGS[@]+"${SWIFT_SDK_ARGS[@]}"}
     else
       cat /tmp/syncfoldr-build.log >&2
       echo "error: build failed" >&2
@@ -45,7 +45,7 @@ if ! swift build -c release --product "$APP_NAME" 2>/tmp/syncfoldr-build.log; th
   fi
 fi
 
-BIN_PATH="$(swift build -c release --show-bin-path "${SWIFT_SDK_ARGS[@]}")/$APP_NAME"
+BIN_PATH="$(swift build -c release --show-bin-path ${SWIFT_SDK_ARGS[@]+"${SWIFT_SDK_ARGS[@]}"})/$APP_NAME"
 if [[ ! -x "$BIN_PATH" ]]; then
   echo "error: built binary not found at $BIN_PATH" >&2
   exit 1
