@@ -197,7 +197,8 @@ struct SFTPCommandBuilderTests {
             try await Task.sleep(nanoseconds: 20_000_000)
             waited += 0.02
         }
-        #expect(counter.value == 1)
+        // >= 1: FSEvents may also report the temp folder this test just created.
+        #expect(counter.value >= 1)
         watcher.stop()
         #expect(!watcher.isRunning)
     }
