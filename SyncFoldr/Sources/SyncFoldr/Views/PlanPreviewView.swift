@@ -30,8 +30,9 @@ struct PlanPreviewView: View {
                         ProgressView()
                             .controlSize(.small)
                             .tint(Theme.textMuted)
-                        Text("Scanning both sides for changes")
+                        Text(scanText(model.scanCount(job.id), long: true))
                             .font(Theme.ui(13))
+                            .monospacedDigit()
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -54,16 +55,16 @@ struct PlanPreviewView: View {
     private var header: some View {
         SectionHeader("Plan preview") {
             Button {
-                model.refreshPlan(for: job)
+                if isPreviewing { model.cancelPlan(for: job.id) } else { model.refreshPlan(for: job) }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "eye")
+                    Image(systemName: isPreviewing ? "stop" : "eye")
                         .font(.system(size: 12, weight: .regular))
-                    Text(isPreviewing ? "Previewing" : "Preview plan")
+                    Text(isPreviewing ? "Stop preview" : "Preview plan")
                 }
             }
             .buttonStyle(SecondaryButtonStyle())
-            .disabled(isPreviewing || isRunning)
+            .disabled(isRunning)
             .help("Dry run: scans both sides and lists actions without writing files")
         }
     }
@@ -206,6 +207,7 @@ struct PlanPreviewSummary: View {
     let plan: SyncPlan?
     let error: String?
     let isPreviewing: Bool
+    var scanned: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -214,8 +216,9 @@ struct PlanPreviewSummary: View {
                     ProgressView()
                         .controlSize(.small)
                         .tint(Theme.textMuted)
-                    Text("Scanning both sides")
+                    Text(scanText(scanned, long: false))
                         .font(Theme.ui(12))
+                        .monospacedDigit()
                         .foregroundStyle(Theme.textSecondary)
                 }
             } else if let error, !error.isEmpty {
@@ -283,4 +286,10 @@ struct PlanPreviewSummary: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+/// "Scanning both sides", then a live count once the destination walk reports one.
+func scanText(_ scanned: Int?, long: Bool) -> String {
+    guard let scanned else { return long ? "Scanning both sides for changes" : "Scanning both sides" }
+    return "Scanning the destination: \(scanned.formatted()) items so far"
 }

@@ -13,6 +13,8 @@ public final class SyncCoordinator: ObservableObject {
     @Published public private(set) var profilesByJob: [UUID: LinkProfile] = [:]
     @Published public private(set) var logsByJob: [UUID: [LogEntry]] = [:]
     @Published public private(set) var throughputSamplesByJob: [UUID: [ThroughputSample]] = [:]
+    /// Entries seen so far while a preview or run walks the destination; nil when not scanning.
+    @Published public private(set) var scanCountByJob: [UUID: Int] = [:]
 
     public let store: JobStore
 
@@ -80,11 +82,13 @@ public final class SyncCoordinator: ObservableObject {
     public func previewPlan(for job: SyncJob) async throws -> SyncPlan {
         try PathValidator.validate(sourcePath: job.sourcePath, destination: job.destination)
         let sourceURL = URL(fileURLWithPath: (job.sourcePath as NSString).expandingTildeInPath).standardizedFileURL
-        let sourceEntries = try LocalScanner.scan(root: sourceURL, excludedPatterns: job.options.excludedPatterns)
+        let sourceEntries = try await LocalScanner.scanInBackground(root: sourceURL, excludedPatterns: job.options.excludedPatterns)
         let backend = try BackendFactory.make(for: job.destination)
+        attachScanCounter(to: backend, jobID: job.id)
+        defer { scanCountByJob[job.id] = nil }
         try await backend.connect()
         defer { disconnectInBackground(backend) }
-        let destEntries = try await backend.listTree()
+        let destEntries = try await backend.listTree(excluding: job.options.excludedPatterns)
         let manifest = store.loadManifest(for: job.id)
         let plan = SyncPlanner.plan(
             jobID: job.id,
@@ -97,6 +101,16 @@ public final class SyncCoordinator: ObservableObject {
         )
         plansByJob[job.id] = plan
         return plan
+    }
+
+    /// Publishes the destination scan count, at most four times a second.
+    private func attachScanCounter(to backend: SyncBackend, jobID: UUID) {
+        guard let cancellable = backend as? CancellableTransferBackend else { return }
+        let gate = ScanTickGate()
+        cancellable.scanProgress = { [weak self] count in
+            guard gate.shouldTick() else { return }
+            Task { @MainActor [weak self] in self?.scanCountByJob[jobID] = count }
+        }
     }
 
     // MARK: - Profiling
@@ -152,6 +166,7 @@ public final class SyncCoordinator: ObservableObject {
 
         defer {
             activeRuns.removeValue(forKey: job.id)
+            scanCountByJob[job.id] = nil
         }
 
         do {
@@ -170,7 +185,9 @@ public final class SyncCoordinator: ObservableObject {
             let made = try BackendFactory.make(for: job.destination)
             if let cancellable = made as? CancellableTransferBackend {
                 cancellable.cancellationCheck = { control.shouldInterrupt() }
+                cancellable.scanShouldStop = { control.isCancelled }
             }
+            attachScanCounter(to: made, jobID: job.id)
             try await made.connect()
             backend = made
         } catch {
@@ -183,7 +200,10 @@ public final class SyncCoordinator: ObservableObject {
 
         // 2. Profile the link (best effort; failure is a warning only).
         var profile: LinkProfile?
-        if !dryRun {
+        // Once per session: the probe writes 4 MiB to the destination, too costly per run on a slow NAS.
+        if !dryRun, let known = profilesByJob[job.id] {
+            profile = known
+        } else if !dryRun {
             if let measured = await LinkProfiler.profile(backend: backend, destinationKind: job.destination.kind) {
                 profilesByJob[job.id] = measured
                 profile = measured
@@ -200,8 +220,9 @@ public final class SyncCoordinator: ObservableObject {
             // 3. Scan both trees.
             progress.phase = .scanning
             progressByJob[job.id] = progress
-            let sourceEntries = try LocalScanner.scan(root: sourceURL, excludedPatterns: job.options.excludedPatterns)
-            let destEntries = try await backend.listTree()
+            let sourceEntries = try await LocalScanner.scanInBackground(root: sourceURL, excludedPatterns: job.options.excludedPatterns)
+            let destEntries = try await backend.listTree(excluding: job.options.excludedPatterns)
+            scanCountByJob[job.id] = nil
 
             // 4. Plan.
             progress.phase = .planning
@@ -1008,5 +1029,19 @@ private actor TransferProgressAggregator {
         Snapshot(completedFiles: completedFiles, totalFiles: totalFiles,
                  transferredBytes: transferredBytes, totalBytes: totalBytes,
                  currentFile: currentFile)
+    }
+}
+
+/// Lets one tick through every 250 ms.
+private final class ScanTickGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = Date.distantPast
+
+    func shouldTick() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let now = Date()
+        guard now.timeIntervalSince(last) >= 0.25 else { return false }
+        last = now
+        return true
     }
 }

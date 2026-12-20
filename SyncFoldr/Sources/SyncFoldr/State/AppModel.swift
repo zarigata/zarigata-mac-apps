@@ -48,6 +48,10 @@ final class AppModel: ObservableObject {
     private var cancelledJobIDs: Set<UUID> = []
     /// Monotonic token so late sheet previews cannot overwrite newer ones.
     private var sheetPreviewToken = 0
+    /// Running previews, cancelled when the user stops them or leaves the form.
+    private var sheetPreviewTask: Task<Void, Never>?
+    private(set) var sheetPreviewJobID: UUID?
+    private var jobPreviewTasks: [UUID: Task<Void, Never>] = [:]
 
     init(store: JobStore? = nil, coordinator: SyncCoordinator? = nil) {
         let resolvedStore = store ?? JobStore.shared
@@ -59,6 +63,12 @@ final class AppModel: ObservableObject {
             .sink { [weak self] jobs in
                 self?.reconcileWatchers(for: jobs)
             }
+            .store(in: &cancellables)
+
+        // Views observe only this model; pass engine updates through, at most 5 per second.
+        self.coordinator.objectWillChange
+            .throttle(for: .milliseconds(200), scheduler: RunLoop.main, latest: true)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
     }
 
@@ -73,13 +83,6 @@ final class AppModel: ObservableObject {
         if selectedJobID == nil { selectedJobID = store.jobs.first?.id }
         refreshLaunchAtLogin()
         reconcileWatchers(for: store.jobs)
-        // Profiles are cheap to keep current; fetch for jobs that lack one.
-        Task { [weak self] in
-            guard let self else { return }
-            for job in self.store.jobs where self.coordinator.profilesByJob[job.id] == nil {
-                _ = await self.coordinator.profileLink(for: job)
-            }
-        }
     }
 
     /// Starts watchers for continuous jobs not yet watched, restarts one only when
@@ -292,7 +295,9 @@ final class AppModel: ObservableObject {
         isPreviewingInSheet = true
         sheetPlan = nil
         sheetPlanError = nil
-        Task { [weak self] in
+        sheetPreviewTask?.cancel()
+        sheetPreviewJobID = job.id
+        sheetPreviewTask = Task { [weak self] in
             guard let self else { return }
             let outcome: Result<SyncPlan, Error>
             do {
@@ -314,6 +319,8 @@ final class AppModel: ObservableObject {
     }
 
     func clearSheetPlan() {
+        sheetPreviewTask?.cancel()
+        sheetPreviewTask = nil
         sheetPreviewToken += 1
         sheetPlan = nil
         sheetPlanError = nil
@@ -323,11 +330,21 @@ final class AppModel: ObservableObject {
     func refreshPlan(for job: SyncJob) {
         guard !previewingJobIDs.contains(job.id) else { return }
         previewingJobIDs.insert(job.id)
-        Task { [weak self] in
+        jobPreviewTasks[job.id] = Task { [weak self] in
             guard let self else { return }
             _ = try? await self.coordinator.previewPlan(for: job)
             self.previewingJobIDs.remove(job.id)
+            self.jobPreviewTasks[job.id] = nil
         }
+    }
+
+    func cancelPlan(for jobID: UUID) {
+        jobPreviewTasks[jobID]?.cancel()
+    }
+
+    /// Entries listed so far on the destination while previewing or syncing this job.
+    func scanCount(_ jobID: UUID) -> Int? {
+        coordinator.scanCountByJob[jobID]
     }
 
     func isProfiling(_ jobID: UUID) -> Bool {

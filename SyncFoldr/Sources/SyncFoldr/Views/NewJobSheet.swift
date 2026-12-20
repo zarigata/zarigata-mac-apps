@@ -609,22 +609,22 @@ struct NewJobSheet: View {
         FormGroup(title: "Dry run") {
             HStack(spacing: 10) {
                 Button {
-                    runPreview()
+                    if model.isPreviewingInSheet { model.clearSheetPlan() } else { runPreview() }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "eye")
+                        Image(systemName: model.isPreviewingInSheet ? "stop" : "eye")
                             .font(.system(size: 12, weight: .regular))
-                        Text(model.isPreviewingInSheet ? "Previewing" : "Preview plan")
+                        Text(model.isPreviewingInSheet ? "Stop preview" : "Preview plan")
                     }
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                .disabled(model.isPreviewingInSheet)
                 Spacer(minLength: 0)
             }
             PlanPreviewSummary(
                 plan: model.sheetPlan,
                 error: model.sheetPlanError,
-                isPreviewing: model.isPreviewingInSheet
+                isPreviewing: model.isPreviewingInSheet,
+                scanned: model.sheetPreviewJobID.flatMap { model.scanCount($0) }
             )
             .padding(12)
             .background(

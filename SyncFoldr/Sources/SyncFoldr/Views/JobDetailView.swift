@@ -165,6 +165,7 @@ struct JobDetailView: View {
 
 /// Status text with a small dot, quiet by default and brass while active.
 struct StatusLine: View {
+    @EnvironmentObject private var model: AppModel
     let phase: SyncPhase
     let job: SyncJob
 
@@ -187,6 +188,9 @@ struct StatusLine: View {
     private var label: String {
         if phase == .idle {
             return job.isEnabled ? "Idle" : "Idle · disabled"
+        }
+        if phase == .scanning, let count = model.scanCount(job.id) {
+            return "Scanning · \(count.formatted()) items"
         }
         return phase.uiTitle
     }

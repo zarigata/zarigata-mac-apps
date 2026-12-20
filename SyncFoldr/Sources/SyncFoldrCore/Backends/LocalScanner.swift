@@ -3,18 +3,30 @@ import Foundation
 public enum LocalScanner {
 
     /// Recursive scan of files under root (skips directories, symlinks flagged). Applies exclude patterns.
-    public static func scan(root: URL, excludedPatterns: [String]) throws -> [FileEntry] {
+    /// Checks `shouldStop` and reports the running entry count once per directory, so a slow
+    /// network tree can be cancelled and shows progress instead of looking frozen.
+    /// Same walk off the main thread (nonisolated async), in the caller's task so cancel reaches it.
+    public static func scanInBackground(root: URL, excludedPatterns: [String]) async throws -> [FileEntry] {
+        try scan(root: root, excludedPatterns: excludedPatterns)
+    }
+
+    public static func scan(root: URL, excludedPatterns: [String],
+                            shouldStop: () -> Bool = { Task.isCancelled },
+                            progress: ((Int) -> Void)? = nil) throws -> [FileEntry] {
         let matcher = ExcludeMatcher(patterns: excludedPatterns)
-        return try scanInternal(root: root, matcher: matcher, applyPatterns: true)
+        return try scanInternal(root: root, matcher: matcher, applyPatterns: true,
+                                shouldStop: shouldStop, progress: progress)
     }
 
     /// Same for a single tree without excludes, used by LocalBackend.
     /// Always-excluded artifacts (partials, AppleDouble files, probe folder) are still skipped.
     public static func scanTree(root: URL) throws -> [FileEntry] {
-        try scanInternal(root: root, matcher: ExcludeMatcher(patterns: []), applyPatterns: false)
+        try scanInternal(root: root, matcher: ExcludeMatcher(patterns: []), applyPatterns: false,
+                         shouldStop: { Task.isCancelled }, progress: nil)
     }
 
-    private static func scanInternal(root: URL, matcher: ExcludeMatcher, applyPatterns: Bool) throws -> [FileEntry] {
+    private static func scanInternal(root: URL, matcher: ExcludeMatcher, applyPatterns: Bool,
+                                     shouldStop: () -> Bool, progress: ((Int) -> Void)?) throws -> [FileEntry] {
         let fm = FileManager.default
         let rootURL = root.standardizedFileURL
         var isDir: ObjCBool = false
@@ -28,7 +40,9 @@ public enum LocalScanner {
 
         var results: [FileEntry] = []
         var stack: [(url: URL, relative: String)] = [(rootURL, "")]
+        var seen = 0
         while let current = stack.popLast() {
+            if shouldStop() { throw SyncCancelledError() }
             let names: [String]
             do {
                 names = try fm.contentsOfDirectory(atPath: current.url.path)
@@ -36,6 +50,8 @@ public enum LocalScanner {
                 if current.relative.isEmpty { throw error }
                 continue
             }
+            seen += names.count
+            progress?(seen)
             for name in names {
                 if name.isEmpty { continue }
                 if name.hasPrefix("._") { continue }

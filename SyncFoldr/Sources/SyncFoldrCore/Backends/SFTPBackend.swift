@@ -183,6 +183,8 @@ public final class SFTPBackend: SyncBackend, CancellableTransferBackend, AsyncPa
     public var displayPath: String { Destination(kind: .sftp, sftp: config).displayPath }
 
     var cancellationCheck: (@Sendable () -> Bool)?
+    var scanProgress: (@Sendable (Int) -> Void)?
+    var scanShouldStop: (@Sendable () -> Bool)?
 
     private let stateQueue = DispatchQueue(label: "com.syncfoldr.sftpbackend.state")
     private var _connected = false
@@ -258,7 +260,7 @@ public final class SFTPBackend: SyncBackend, CancellableTransferBackend, AsyncPa
 
     // MARK: - Listing / disk
 
-    public func listTree() async throws -> [FileEntry] {
+    public func listTree(excluding patterns: [String]) async throws -> [FileEntry] {
         try requireConnected()
         let script = SFTPCommandBuilder.listScript(root: config.remotePath)
         let result = try await runSSH(remoteCommand: script, timeout: 60)
@@ -268,7 +270,9 @@ public final class SFTPBackend: SyncBackend, CancellableTransferBackend, AsyncPa
             throw BackendError.processFailed(command: "find", status: result.status,
                                              stderr: result.stderrText.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+        let matcher = ExcludeMatcher(patterns: patterns)
         return SFTPCommandBuilder.parseListOutput(result.stdoutText, root: config.remotePath)
+            .filter { !matcher.isExcluded(relativePath: $0.relativePath) }
     }
 
     public func diskSpace() async throws -> DiskSpace {

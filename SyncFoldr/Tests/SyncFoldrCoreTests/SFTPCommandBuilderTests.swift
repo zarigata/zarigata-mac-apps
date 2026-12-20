@@ -228,5 +228,6 @@ final class CounterBox: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
     func increment() { lock.lock(); count += 1; lock.unlock() }
+    func set(_ n: Int) { lock.lock(); count = n; lock.unlock() }
     var value: Int { lock.lock(); defer { lock.unlock() }; return count }
 }

@@ -53,8 +53,9 @@ public protocol SyncBackend: AnyObject {
     var displayPath: String { get }
     func connect() async throws
     func disconnect() async
-    /// Recursive file list (files only, relative paths). May include hidden files; the planner filters.
-    func listTree() async throws -> [FileEntry]
+    /// Recursive file list (files only, relative paths). Entries matching `patterns` are skipped
+    /// while walking, so excluded folders are never listed over the network.
+    func listTree(excluding patterns: [String]) async throws -> [FileEntry]
     func diskSpace() async throws -> DiskSpace
     /// Partial path for relativePath, e.g. "dir/.<hash>.syncfoldr-part".
     func partialPath(for relativePath: String) -> String
@@ -80,4 +81,8 @@ public protocol SyncBackend: AnyObject {
     func removeItem(_ relativePath: String) async throws
     func createDirectory(_ relativePath: String) async throws
     func removeDirectory(_ relativePath: String) async throws
+}
+
+public extension SyncBackend {
+    func listTree() async throws -> [FileEntry] { try await listTree(excluding: []) }
 }

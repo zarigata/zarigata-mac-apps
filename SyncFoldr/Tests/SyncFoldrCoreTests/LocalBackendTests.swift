@@ -363,7 +363,7 @@ final class FlakyBackend: SyncBackend, @unchecked Sendable {
 
     func connect() async throws { try await inner.connect() }
     func disconnect() async { await inner.disconnect() }
-    func listTree() async throws -> [FileEntry] { try await inner.listTree() }
+    func listTree(excluding patterns: [String]) async throws -> [FileEntry] { try await inner.listTree(excluding: patterns) }
     func diskSpace() async throws -> DiskSpace { try await inner.diskSpace() }
     func partialPath(for relativePath: String) -> String { inner.partialPath(for: relativePath) }
     func partialSize(for relativePath: String) -> Int64 { inner.partialSize(for: relativePath) }

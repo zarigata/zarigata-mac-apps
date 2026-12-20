@@ -7,6 +7,8 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
     public var displayPath: String { root.path }
 
     var cancellationCheck: (@Sendable () -> Bool)?
+    var scanProgress: (@Sendable (Int) -> Void)?
+    var scanShouldStop: (@Sendable () -> Bool)?
 
     private let stateQueue = DispatchQueue(label: "com.syncfoldr.localbackend.state")
     private var _connected = false
@@ -60,9 +62,12 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
 
     // MARK: - Listing / disk
 
-    public func listTree() async throws -> [FileEntry] {
+    public func listTree(excluding patterns: [String]) async throws -> [FileEntry] {
         guard isConnected() else { throw BackendError.notConnected }
-        return try LocalScanner.scanTree(root: root)
+        let stop = scanShouldStop
+        return try LocalScanner.scan(root: root, excludedPatterns: patterns,
+                                     shouldStop: { Task.isCancelled || stop?() == true },
+                                     progress: scanProgress)
     }
 
     public func diskSpace() async throws -> DiskSpace {

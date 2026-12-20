@@ -9,11 +9,34 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
     public var displayPath: String { Destination(kind: .smb, smb: config).displayPath }
 
     var cancellationCheck: (@Sendable () -> Bool)?
+    var scanProgress: (@Sendable (Int) -> Void)?
+    var scanShouldStop: (@Sendable () -> Bool)?
     /// Used instead of the Keychain entry, e.g. to browse a share before the job is saved.
     public var passwordOverride: String?
 
     private let stateQueue = DispatchQueue(label: "com.syncfoldr.smbbackend.state")
-    private var didMount = false
+    private var registered = false
+
+    /// In-process users per private mount point. The last one out unmounts, so a preview, a
+    /// Browse and a sync can share a mount, and a mount left by a crash is cleaned up.
+    private static let usersLock = NSLock()
+    private static var users: [String: Int] = [:]
+
+    /// Adds a user; returns the count before this one.
+    static func addUser(_ path: String) -> Int {
+        usersLock.lock(); defer { usersLock.unlock() }
+        let before = users[path, default: 0]
+        users[path] = before + 1
+        return before
+    }
+
+    /// Removes a user; returns true when it was the last.
+    static func removeUser(_ path: String) -> Bool {
+        usersLock.lock(); defer { usersLock.unlock() }
+        let left = max(0, users[path, default: 0] - 1)
+        users[path] = left == 0 ? nil : left
+        return left == 0
+    }
     private var localBackend: LocalBackend?
 
     public var mountPoint: URL {
@@ -29,10 +52,25 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
 
     public func connect() async throws {
         let mountURL = mountPoint
-        let mounted = SMBBackend.isMounted(mountPoint: mountURL, commandRunner: { args in
-            guard let first = args.first else { return nil }
-            return ProcessRunner.runSyncTimed(executable: first, arguments: [], timeout: 5)?.stdoutText
-        })
+        let isFirstUser = SMBBackend.addUser(mountURL.path) == 0
+        stateQueue.sync { registered = true }
+        do {
+            try await mountAndOpen(mountURL: mountURL, isFirstUser: isFirstUser)
+        } catch {
+            await disconnect()
+            throw error
+        }
+    }
+
+    private func mountAndOpen(mountURL: URL, isFirstUser: Bool) async throws {
+        var mounted = SMBBackend.mountedNow(mountURL)
+        if mounted && isFirstUser {
+            // Left over from a crash or an older build (maybe a hard mount): start fresh.
+            if let umount = SMBBackend.umountPath() {
+                _ = try? await ProcessRunner.run(executable: umount, arguments: [mountURL.path], timeout: 15)
+            }
+            mounted = SMBBackend.mountedNow(mountURL)
+        }
         if !mounted {
             let account = Keychain.smbAccount(config)
             let password: String
@@ -58,9 +96,13 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
                 let result = try await ProcessRunner.run(
                     executable: "/sbin/mount_smbfs",
                     // -N: never prompt for a password (we have no tty); guest mounts need it.
-                    arguments: (password.isEmpty ? ["-N"] : []) + [shareURL, mountURL.path]
+                    // soft: fail I/O on timeout instead of hanging in the kernel when the NAS drops.
+                    // nostreams: skip per-file NTFS stream lookups, costly on old SMB1 servers.
+                    arguments: (password.isEmpty ? ["-N"] : []) +
+                        ["-o", "soft,nostreams,nobrowse", shareURL, mountURL.path],
+                    timeout: 60
                 )
-                if result.status != 0 {
+                if result.status != 0 && !SMBBackend.mountedNow(mountURL) {  // a parallel connect may have won
                     let stderr = SMBBackend.redact(result.stderrText, secret: password)
                     throw BackendError.smbMountFailed(stderr.trimmingCharacters(in: .whitespacesAndNewlines))
                 }
@@ -70,9 +112,6 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
                 let message = SMBBackend.redact(error.localizedDescription, secret: password)
                 throw BackendError.smbMountFailed(message)
             }
-            stateQueue.sync { didMount = true }
-        } else {
-            stateQueue.sync { didMount = false }
         }
 
         var rootURL = mountURL
@@ -87,6 +126,8 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
         }
         let backend = LocalBackend(root: rootURL)
         backend.cancellationCheck = cancellationCheck
+        backend.scanProgress = scanProgress
+        backend.scanShouldStop = scanShouldStop
         try await backend.connect()
         stateQueue.sync { localBackend = backend }
     }
@@ -106,20 +147,22 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
     public func disconnect() async {
         let backend = stateQueue.sync { localBackend }
         await backend?.disconnect()
-        let shouldUnmount = stateQueue.sync { () -> Bool in
-            let value = didMount
-            didMount = false
+        let wasRegistered = stateQueue.sync { () -> Bool in
+            let value = registered
+            registered = false
             localBackend = nil
             return value
         }
-        guard shouldUnmount else { return }
+        guard wasRegistered, SMBBackend.removeUser(mountPoint.path) else { return }
         let mountPath = mountPoint.path
         if let umount = SMBBackend.umountPath() {
-            let result = try? await ProcessRunner.run(executable: umount, arguments: [mountPath])
+            let result = try? await ProcessRunner.run(executable: umount, arguments: [mountPath], timeout: 30)
             // Ignore "not mounted" and similar errors.
             _ = result
         }
-        try? FileManager.default.removeItem(at: mountPoint)
+        // rmdir, never removeItem: if the unmount failed, removeItem would delete the NAS files
+        // through the live mount. rmdir only removes an empty mount point.
+        rmdir(mountPath)
     }
 
     // MARK: - Delegation
@@ -131,8 +174,8 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
         return backend
     }
 
-    public func listTree() async throws -> [FileEntry] {
-        try await backend().listTree()
+    public func listTree(excluding patterns: [String]) async throws -> [FileEntry] {
+        try await backend().listTree(excluding: patterns)
     }
 
     public func diskSpace() async throws -> DiskSpace {
@@ -201,6 +244,13 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
             result = result.replacingOccurrences(of: encoded, with: "••••")
         }
         return result
+    }
+
+    static func mountedNow(_ mountURL: URL) -> Bool {
+        isMounted(mountPoint: mountURL, commandRunner: { args in
+            guard let first = args.first else { return nil }
+            return ProcessRunner.runSyncTimed(executable: first, arguments: [], timeout: 5)?.stdoutText
+        })
     }
 
     static func isMounted(mountPoint: URL, commandRunner: ([String]) -> String?) -> Bool {

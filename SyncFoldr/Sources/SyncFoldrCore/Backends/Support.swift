@@ -241,4 +241,8 @@ public struct SyncCancelledError: Error, LocalizedError, Equatable, Sendable {
 /// cooperatively when the coordinator pauses or cancels.
 protocol CancellableTransferBackend: AnyObject {
     var cancellationCheck: (@Sendable () -> Bool)? { get set }
+    /// Called with the running entry count while listTree walks the destination.
+    var scanProgress: (@Sendable (Int) -> Void)? { get set }
+    /// Stops listTree. Cancel only: a paused run still finishes its scan.
+    var scanShouldStop: (@Sendable () -> Bool)? { get set }
 }
