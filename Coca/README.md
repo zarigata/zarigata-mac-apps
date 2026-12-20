@@ -13,8 +13,8 @@ One Swift file, six SVG frames, no dependencies.
 Needs macOS 14 or later and the Xcode command line tools (`xcode-select --install`).
 
 ```sh
-git clone https://github.com/zarigata/coca.git
-cd coca
+git clone https://github.com/zarigata/zarigata-mac-apps.git
+cd zarigata-mac-apps/Coca
 ./install.sh
 ```
 

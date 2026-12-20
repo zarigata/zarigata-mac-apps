@@ -1,0 +1,72 @@
+name: CI
+
+# Every push and pull request builds and tests all three apps.
+# A v* tag also publishes one GitHub Release with a zip per app, so
+# releases/latest/download/<App>-macos-arm64.zip always works on the website.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sshailer:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: SShailer } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        # Same cold-cache retry as scripts/build-app.sh.
+        run: |
+          swift build --build-tests || swift build --build-tests
+          swift test --skip-build
+      - name: Build app + A8 budgets
+        run: scripts/build-app.sh
+
+  syncfoldr:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: SyncFoldr } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      - run: scripts/build-app.sh
+
+  coca:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: Coca } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: APP=dist/Coca.app NO_OPEN=1 ./install.sh
+
+  release:
+    needs: [sshailer, syncfoldr, coca]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build all apps
+        run: |
+          mkdir -p dist
+          (cd SShailer && scripts/release.sh "${GITHUB_REF_NAME#v}") && cp SShailer/dist/SShailer-macos-arm64.zip dist/
+          (cd SyncFoldr && scripts/build-app.sh) && ditto -c -k --keepParent SyncFoldr/build/SyncFoldr.app dist/SyncFoldr-macos-arm64.zip
+          (cd Coca && APP=dist/Coca.app NO_OPEN=1 ./install.sh) && ditto -c -k --keepParent Coca/dist/Coca.app dist/Coca-macos-arm64.zip
+          (cd dist && shasum -a 256 *.zip > SHA256SUMS && cat SHA256SUMS)
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/*.zip dist/SHA256SUMS \
+            --title "zarigata mac apps ${TAG#v}" --notes-file .github/release-notes.md

@@ -5,13 +5,13 @@
 **A free, native SSH client for Mac.** Terminal, SFTP, port forwarding, saved passwords and keys, and a
 USB-portable encrypted vault — in one small Swift app. A PuTTY and Termora alternative for macOS.
 
-[![Release](https://img.shields.io/github/v/release/zarigata/SShailer?display_name=tag&sort=semver&style=flat-square)](https://github.com/zarigata/SShailer/releases/latest)
+[![Release](https://img.shields.io/github/v/release/zarigata/zarigata-mac-apps?display_name=tag&sort=semver&style=flat-square)](https://github.com/zarigata/zarigata-mac-apps/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/macOS%2015%2B-Apple%20Silicon-black?style=flat-square&logo=apple)](https://github.com/zarigata/SShailer/releases/latest)
-[![Stars](https://img.shields.io/github/stars/zarigata/SShailer?style=flat-square)](https://github.com/zarigata/SShailer/stargazers)
-[![Tests](https://img.shields.io/github/actions/workflow/status/zarigata/SShailer/release.yml?branch=main&style=flat-square&label=tests)](https://github.com/zarigata/SShailer/actions)
+[![Platform](https://img.shields.io/badge/macOS%2015%2B-Apple%20Silicon-black?style=flat-square&logo=apple)](https://github.com/zarigata/zarigata-mac-apps/releases/latest)
+[![Stars](https://img.shields.io/github/stars/zarigata/zarigata-mac-apps?style=flat-square)](https://github.com/zarigata/zarigata-mac-apps/stargazers)
+[![Tests](https://img.shields.io/github/actions/workflow/status/zarigata/zarigata-mac-apps/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/zarigata/zarigata-mac-apps/actions)
 
-[Download for Mac](https://zarigata.github.io/SShailer/) · [Website](https://zarigata.github.io/SShailer/) · [Releases](https://github.com/zarigata/SShailer/releases/latest) · [Changelog](CHANGELOG.md)
+[Download for Mac](https://zarigata.github.io/zarigata-mac-apps/sshailer/) · [Website](https://zarigata.github.io/zarigata-mac-apps/sshailer/) · [Releases](https://github.com/zarigata/zarigata-mac-apps/releases/latest) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -81,8 +81,8 @@ only this app can open.
 
 ## Download and install
 
-1. Download **SShailer-macos-arm64.zip** from the [website](https://zarigata.github.io/SShailer/)
-   or the [latest release](https://github.com/zarigata/SShailer/releases/latest).
+1. Download **SShailer-macos-arm64.zip** from the [website](https://zarigata.github.io/zarigata-mac-apps/sshailer/)
+   or the [latest release](https://github.com/zarigata/zarigata-mac-apps/releases/latest).
    Requires **macOS 15 or later on Apple Silicon**. Verify the file with `SHA256SUMS`:
    `shasum -a 256 SShailer-macos-arm64.zip`.
 2. Unzip and drag **SShailer.app** to `/Applications`.
@@ -99,8 +99,8 @@ only this app can open.
 You need the Xcode Command Line Tools (`xcode-select --install`) — about 5 minutes on an M-series Mac:
 
 ```sh
-git clone https://github.com/zarigata/SShailer.git
-cd SShailer
+git clone https://github.com/zarigata/zarigata-mac-apps.git
+cd zarigata-mac-apps/SShailer
 scripts/build-app.sh        # release build → .build/app/SShailer.app + size/launch checks
 scripts/release.sh          # dist/SShailer-macos-arm64.zip + dist/SHA256SUMS
 ```
@@ -125,7 +125,7 @@ are compiled by `scripts/run-tests.sh`). End-to-end self-tests that spin up a th
 - Secrets go to the Keychain; vaults are AES-256-GCM with the header as AAD and Argon2id or
   PBKDF2-HMAC-SHA512 key derivation. The file format is documented in `Sources/VaultCore/Vault.swift`.
 - SShailer never phones home. AI features (when shipped) call only the endpoint you configure.
-- Found a problem? Open an [issue](https://github.com/zarigata/SShailer/issues) or a pull request.
+- Found a problem? Open an [issue](https://github.com/zarigata/zarigata-mac-apps/issues) or a pull request.
 
 ## Third-party components
 
@@ -144,7 +144,7 @@ affiliated with either project.
 <div align="center">
 
 If SShailer saves you time, [follow @zarigata on GitHub](https://github.com/zarigata) and
-[★ star the repo](https://github.com/zarigata/SShailer/stargazers) — it is what makes the project
+[★ star the repo](https://github.com/zarigata/zarigata-mac-apps/stargazers) — it is what makes the project
 findable.
 
 </div>

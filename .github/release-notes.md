@@ -1,20 +1,16 @@
-Download **SShailer-macos-arm64.zip** below (Apple Silicon, macOS 15 or later). Check the file against `SHA256SUMS`:
+One zip per app, all Apple Silicon. Check the files against `SHA256SUMS` with `shasum -a 256 -c SHA256SUMS`.
 
-```sh
-shasum -a 256 SShailer-macos-arm64.zip
-```
+| File | App | Needs |
+| --- | --- | --- |
+| `SShailer-macos-arm64.zip` | SSH, SFTP and port forwarding | macOS 15 |
+| `SyncFoldr-macos-arm64.zip` | Two-way folder sync for NAS, SMB, SFTP and disks | macOS 14 |
+| `Coca-macos-arm64.zip` | Keeps your Mac awake from the menu bar | macOS 14 |
 
 ## Install
 
-1. Unzip and drag **SShailer.app** to `/Applications`.
-2. The app is ad-hoc signed (no Apple Developer ID yet), so macOS blocks the first launch:
-   try to open it, then go to **System Settings → Privacy & Security**, scroll to the
-   "SShailer was blocked" message and click **Open Anyway**. This is needed once.
-   Or run in Terminal: `xattr -dr com.apple.quarantine /Applications/SShailer.app`.
-3. Optional: build it yourself — `git checkout` this tag and run `scripts/build-app.sh`.
-   The same A8 checks run on every push in the Actions tab.
+1. Unzip and drag the app to `/Applications`.
+2. The apps are ad-hoc signed (no Apple Developer ID yet), so macOS blocks the first launch.
+   Open the app once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+   Or in Terminal: `xattr -dr com.apple.quarantine /Applications/<App>.app`.
 
-## What's in this build
-
-See [CHANGELOG.md](https://github.com/zarigata/SShailer/blob/main/CHANGELOG.md). Website and
-quick start: https://zarigata.github.io/SShailer/
+Website: https://zarigata.github.io/zarigata-mac-apps/ · Changes per app: see each app's folder in the repository.

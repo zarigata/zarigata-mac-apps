@@ -40,4 +40,4 @@ around 40–75 MB of memory with a few tabs open.
 - Notarized builds: the app is ad-hoc signed, so macOS asks once before the
   first launch.
 
-[0.1.0]: https://github.com/zarigata/SShailer/releases/tag/v0.1.0
+[0.1.0]: https://github.com/zarigata/zarigata-mac-apps/releases/tag/v0.1.0
