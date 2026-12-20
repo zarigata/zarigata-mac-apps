@@ -27,6 +27,9 @@ public enum VaultKDF {
 
     /// 32-byte key-encryption key from a password and a random `saltLength`-byte salt.
     public static func derive(password: Data, salt: Data, parameters: KDFParameters) async throws -> Data {
+        // The parameters come from the vault header; unchecked they could ask for terabytes or hours of CPU.
+        guard parameters.memoryKiB <= 1_048_576, (1...16).contains(parameters.iterations),
+              (1...8).contains(parameters.parallelism) else { throw VaultError.corrupted("key derivation parameters") }
         let argon2 = try Argon2(params: Argon2Params(parallelism: parameters.parallelism,
                                                      tagLength: keyLength,
                                                      memorySize: parameters.memoryKiB,

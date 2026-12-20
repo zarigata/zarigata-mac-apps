@@ -78,6 +78,8 @@ public final class PortForwardListener: ForwardService, @unchecked Sendable {
                     guard let self else { return }
                     Log.debug("forward: connection accepted on port \(self.actualPort)")
                     self.queue.async {
+                        // A peer that opens thousands of sockets must not exhaust file descriptors.
+                        guard self.tunnels.count < 256 else { tcp.cancel(); return }
                         self.tunnels.append(tcp)
                         tcp.stateUpdateHandler = { [weak self] state in
                             switch state {
@@ -112,7 +114,16 @@ public final class PortForwardListener: ForwardService, @unchecked Sendable {
                 let host: String, port: Int
                 switch target {
                 case .fixed(let fixedHost, let fixedPort): (host, port) = (fixedHost, fixedPort)
-                case .socks5: (host, port) = try await SOCKS5.target(from: tcp)
+                case .socks5:
+                    // A client that never finishes its handshake must not hold the tunnel: 10 s, then the
+                    // socket is cancelled, which fails the pending receive.
+                    let handshake = Task { try await SOCKS5.target(from: tcp) }
+                    let deadline = Task {
+                        do { try await Task.sleep(for: .seconds(10)) } catch { return } // cancelled: the handshake finished
+                        tcp.cancel()
+                    }
+                    (host, port) = try await handshake.value
+                    deadline.cancel()
                 }
                 let channel = try await connection.openDirectTCPIP(host: host, port: port)
                 Log.debug("forward: channel open to \(host):\(port)")
@@ -129,7 +140,8 @@ public final class PortForwardListener: ForwardService, @unchecked Sendable {
 
     private static func endpoint(_ bindHost: String) -> NWEndpoint.Host {
         switch bindHost {
-        case "", "0.0.0.0": .ipv4(.any)
+        case "": .ipv4(.loopback) // an empty bind is loopback, never every interface
+        case "0.0.0.0": .ipv4(.any)
         case "::": .ipv6(.any)
         default: .init(bindHost)
         }

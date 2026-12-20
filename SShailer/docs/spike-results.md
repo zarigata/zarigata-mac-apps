@@ -489,3 +489,28 @@ skipped: Voice Over names them from their subrole.
 `.github/workflows/ci.yml` runs `SPIKE_EXTRA="forwards keys guard import ai vault fuzz"
 scripts/spike-ssh.sh` after the build on the macOS runner, so every push exercises a real `sshd`
 login, forwards, the parsers, the fuzz run and the vault budgets.
+
+## Security review
+
+An independent review of the whole app (every target, the vault format, the forwards and the
+guard) reported 0 critical, 4 high, 7 medium and 12 low findings. The high and medium ones are
+fixed and listed under "Fixed (security review)" in `CHANGELOG.md`; `sshail guard`, `sshail
+import`, `sshail vault` and the A1 self-test each gained a check for them (CR and CRLF pastes,
+`rm -rf /` in a subshell, `sudo -u root rm -rf /`, the loopback bind default, oversized Argon2id
+parameters).
+
+Left open on purpose, with the reason:
+
+| Finding | Why it stays |
+|---|---|
+| Vault file size is checked, then read (TOCTOU) | The payload is capped at 64 MiB after the read as well; the vault folder is the user's own USB stick. |
+| Wrapper metadata is not covered by the AAD | The wrapped key is useless without the master key; the header and the payload are authenticated. |
+| AgentKit socket directory | AgentKit is a library target and is not part of the app bundle. |
+| `knownHostsPath` and the AI `baseURL` scheme | Both are set from the app's own settings window; a malicious local config already has the user's keychain. |
+| Idle tunnels are reaped only when they fail | The 256-tunnel cap bounds the damage; a timer sweep would add a wake-up per minute. |
+| `killall` without `-1` | The process name is the user's own choice; the rule covers the "kill everything" forms. |
+
+Engine version: `Lakr233/openssl-spm` has no tag newer than 3.6.2 on the 3.x line (checked
+20 Dec 2026 with `git ls-remote --tags`; 4.0.x is a major version up). OpenSSL 3.6.2 is a known
+risk until a 3.6.x patch tag appears; `Package.swift` uses `from: "3.6.0"`, so the update is a
+`Package.resolved` refresh.

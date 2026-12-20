@@ -168,7 +168,10 @@ final class SFTPSession {
     func open(_ entry: SFTPEntry) async {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SShailer", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let local = folder.appendingPathComponent(entry.filename)
+        // The server names the entry, so only its last path component may become a local file name.
+        let name = (entry.filename as NSString).lastPathComponent
+        guard !name.isEmpty, name != ".", name != ".." else { status = "Cannot open \(entry.filename)"; return }
+        let local = folder.appendingPathComponent(name)
         try? FileManager.default.removeItem(at: local)
         await download(entry, to: local)
         if FileManager.default.fileExists(atPath: local.path) { NSWorkspace.shared.open(local) }

@@ -10,6 +10,11 @@ struct GuardImportTests {
         #expect(InputGuard.commandRisk("dd if=/dev/zero of=/dev/disk2 bs=1m") != nil)
         #expect(InputGuard.commandRisk("git push --force origin main") != nil)
         #expect(InputGuard.commandRisk("git branch -D main") != nil)
+        #expect(InputGuard.commandRisk("sudo -u root rm -rf /") != nil)
+        #expect(InputGuard.commandRisk("rm -rf -- /") != nil)
+        #expect(InputGuard.commandRisk("find / -name '*.tmp' -delete") != nil)
+        #expect(InputGuard.commandRisk("git push origin +main") != nil)
+        #expect(InputGuard.commandRisk(":(){ :|:& };:") != nil)
         #expect(InputGuard.commandRisk("ls -la") == nil)
         #expect(InputGuard.commandRisk("ssh -p 22 box") == nil)
         #expect(InputGuard.commandRisk("git branch -d topic") == nil)
@@ -26,6 +31,11 @@ struct GuardImportTests {
         #expect(controls.controlCharacters == 1 && controls.needsReview)
         let risky = InputGuard.pasteReport("make clean; rm -rf /")
         #expect(risky.risks.isEmpty == false && risky.needsReview)
+        let carriage = InputGuard.pasteReport("ls\rfind / -delete\r")
+        #expect(carriage.controlCharacters == 2 && carriage.risks.isEmpty == false && carriage.needsReview)
+        #expect(InputGuard.pasteReport("echo one\n").runsImmediately)
+        let crlf = InputGuard.pasteReport("echo one\r\nrm -rf /\r\n")
+        #expect(crlf.lines == 2 && crlf.runsImmediately && crlf.risks.isEmpty == false)
     }
 
     @Test func sshConfigImportReadsHostsKeysAndForwards() {
@@ -56,7 +66,9 @@ struct GuardImportTests {
         #expect(parsed.skipped.count == 3)
         #expect(parsed.hosts.last?.name == "laptop")
         #expect(HostImport.bindPort("[::1]:8080").0 == "::1")
-        #expect(HostImport.bindPort("*:8080").0 == "")
+        #expect(HostImport.bindPort("*:8080").0 == "127.0.0.1")
+        #expect(HostImport.bindPort("8080").0 == "127.0.0.1")
+        #expect(HostImport.bindPort("0.0.0.0:8080").0 == "0.0.0.0")
         #expect(HostImport.bindPort("8080").1 == 8080)
     }
 

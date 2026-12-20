@@ -151,7 +151,7 @@ private struct ExchangeView: View {
             if !exchange.question.isEmpty {
                 Text(exchange.question).font(.caption).italic().lineLimit(2)
             }
-            if let markdown = try? AttributedString(markdown: exchange.answer, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+            if let markdown = Self.plainAnswer(exchange.answer) {
                 Text(markdown).textSelection(.enabled).font(.callout)
             } else {
                 Text(exchange.answer.isEmpty && !exchange.failed ? "…" : exchange.answer)
@@ -181,6 +181,13 @@ private struct ExchangeView: View {
         }
         .padding(10)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// The answer is model output over untrusted terminal text: its links stay plain text.
+    private static func plainAnswer(_ text: String) -> AttributedString? {
+        guard var markdown = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return nil }
+        for run in markdown.runs where run.link != nil { markdown[run.range].link = nil }
+        return markdown
     }
 
     private func insert(_ command: String) {

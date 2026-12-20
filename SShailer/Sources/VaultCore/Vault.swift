@@ -164,7 +164,7 @@ public final class Vault: @unchecked Sendable {
     /// Inserts or replaces by id. The Lamport clock ticks once per write.
     public func upsert(_ record: VaultRecord) {
         var record = record
-        header.clock += 1
+        header.clock &+= 1  // a crafted header may carry UInt64.max; that must not trap
         record.clock = header.clock
         record.updatedAt = .now
         record.deletedAt = nil
@@ -178,7 +178,7 @@ public final class Vault: @unchecked Sendable {
     /// Marks the record deleted. The tombstone stays for `HostProfile.tombstoneRetention` so copies merge.
     public func delete(id: UUID) {
         guard let index = records.firstIndex(where: { $0.id == id }), records[index].deletedAt == nil else { return }
-        header.clock += 1
+        header.clock &+= 1
         records[index].clock = header.clock
         records[index].updatedAt = .now
         records[index].deletedAt = .now
@@ -187,7 +187,7 @@ public final class Vault: @unchecked Sendable {
     /// Union of both copies: per id the higher clock wins. Ties (same clock) go to the later
     /// `updatedAt`, then to the larger body, so every copy picks the same winner. Call `save()` after.
     public func merge(_ other: Vault) {
-        header.clock = max(header.clock, other.header.clock) + 1
+        header.clock = max(header.clock, other.header.clock) &+ 1
         for record in other.records {
             if let index = records.firstIndex(where: { $0.id == record.id }) {
                 if loses(records[index], to: record) { records[index] = record }

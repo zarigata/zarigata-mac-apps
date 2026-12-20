@@ -89,6 +89,51 @@ All notable changes to SShailer are documented here. The format follows
 - The redactor missed secrets in names such as `db_password=` (the unit test
   that caught it was failing in CI).
 
+### Fixed (security review)
+
+A review of the whole app found no critical issue; these are the high and
+medium findings, all covered by `sshail` self-tests and the A1 self-test.
+
+- SFTP: a file name from the server that contained `..` or was empty could
+  point outside the folder that was open. SShailer now uses the last path
+  component of every name and refuses `.`, `..` and empty names.
+- Vault: a key file name could contain a path. Names must now match
+  `[A-Za-z0-9._-]{1,64}`, and the resolved path must stay inside the vault
+  folder.
+- Port forwards: an empty, `*` or `::` bind address now listens on
+  `127.0.0.1` only, as OpenSSH does. `0.0.0.0` still listens on every
+  interface, and an imported `ssh_config` bind address follows the same rule.
+- Port forwards: a SOCKS5 client that never finished its handshake held a
+  tunnel open forever. The handshake now times out after 10 seconds, and a
+  listener holds at most 256 tunnels (the SSH side caps forwarded channels
+  at 256 too).
+- Copilot: "Insert at prompt" typed the first line of a code block, but a
+  Windows line ending (`\r\n`) inside that line kept the whole block in one
+  piece, and a `\r` would have pressed Return. Inserted text never contains
+  a CR or LF. Links in an answer are shown as plain text, so model output
+  over untrusted terminal text cannot open a URL.
+- Command Guard: rules were anchored to the start of a command, so `sudo -u
+  root rm -rf /`, `env X=1 rm -rf ~`, `rm -rf /` inside `$( … )` and
+  `rm -r -f /` were not caught. Rules on command words now match anywhere in
+  a command segment. New rules: `diskutil eraseDisk`, `wipefs -a`,
+  `git checkout -- .`, `git restore .`, `git stash clear`, `DROP USER/VIEW/
+  FUNCTION`, `DELETE FROM t` without `WHERE`, `find / … -delete`, `find …
+  -exec rm`, `rsync --delete`, `killall -1`, `chown -Rf … /`.
+- Paste Guardian: a carriage return in pasted text ran the lines as separate
+  commands but was not counted as a line break. CR and `\r\n` now split the
+  paste, count as control characters, and a paste that ends in a line break
+  is flagged as running at once.
+- Password authentication wiped past the end of its private copy of the
+  password when the secret contained a NUL byte (the copy is a C string).
+  The length now comes from the copy itself.
+- Vault: the Argon2id parameters in a vault header were used as they were,
+  so a damaged or hostile file could ask for gigabytes of memory. Memory is
+  capped at 1 GiB, iterations at 16 and parallelism at 8; anything larger is
+  refused as a corrupted file. Lamport clocks wrap instead of trapping.
+- SSH keys: a key file larger than 256 KiB is refused before it is read.
+- A remote-forward port that is listed twice no longer traps when the menu
+  bar extra is built.
+
 ## [0.1.0] - 2026-12-19
 
 First public build. Everything is native Swift; the app is about 8 MB and sits

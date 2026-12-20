@@ -55,7 +55,9 @@ public final class SSHTerminalSession: NSObject, TerminalViewDelegate {
 
     public func send(source: TerminalView, data: ArraySlice<UInt8>) {
         let bytes = Data(data)
-        if isCommandGuardEnabled(), bytes == Data([0x0d]) || bytes == Data([0x0a]) {
+        // Return is CR (or LF from Ctrl+J); under the kitty keyboard protocol Shift+Return is `CSI 13;…u`.
+        let kittyReturn = bytes.starts(with: [0x1B, 0x5B, 0x31, 0x33]) && bytes.last == 0x75
+        if isCommandGuardEnabled(), bytes == Data([0x0d]) || bytes == Data([0x0a]) || kittyReturn {
             // The screen shows a line only after the round trip to the server, so a Return that
             // follows the last character quickly is checked against the locally typed line.
             let shown = Self.currentLine(of: source) ?? ""  // includes the prompt
@@ -90,7 +92,10 @@ public final class SSHTerminalSession: NSObject, TerminalViewDelegate {
             if !escape.isEmpty || scalar == "\u{1B}" {
                 escape.unicodeScalars.append(scalar)
                 if escape.unicodeScalars.count > 1, scalar.value >= 0x40 {
-                    if escape == "\u{1B}[200" { inPaste = true } else if escape == "\u{1B}[201" { inPaste = false } else { typedStale = true }
+                    if escape == "\u{1B}[200" { inPaste = true }
+                    else if escape == "\u{1B}[201" { inPaste = false }
+                    else if escape.hasPrefix("\u{1B}[13") { if inPaste { typedLine += "\n" } else { typedLine = ""; typedStale = false } }
+                    else { typedStale = true }
                     escape = ""
                 }
                 continue
@@ -98,6 +103,9 @@ public final class SSHTerminalSession: NSObject, TerminalViewDelegate {
             switch scalar {
             case "\r", "\n":
                 if inPaste { typedLine += "\n" } else { typedLine = ""; typedStale = false }
+            case "\u{03}":
+                // Ctrl+C: the shell shows a fresh prompt, so the line starts over (the screen line is just the prompt).
+                typedLine = ""; typedStale = false
             case "\u{7F}", "\u{08}":
                 if !typedLine.isEmpty { typedLine.removeLast() }
             case let other where other.value < 0x20 || (0x7F...0x9F).contains(other.value):

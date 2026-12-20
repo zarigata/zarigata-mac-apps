@@ -117,9 +117,20 @@ final class VaultStore {
 
     /// Writes a vault key into `~/.ssh`; its passphrase goes to the Keychain.
     func saveKey(_ key: VaultKey) {
+        // The vault names the file, so the name must be a plain file name (no separators, no `..`).
+        guard key.name.range(of: #"^[A-Za-z0-9._-]{1,64}$"#, options: .regularExpression) != nil,
+              !key.name.hasPrefix("..") else {
+            error = "Saving \(key.name) failed: not a valid key file name"
+            return
+        }
+        let directory = KeyStore.directories[0].standardizedFileURL
+        let url = directory.appendingPathComponent(key.name).standardizedFileURL
+        guard url.path.hasPrefix(directory.path + "/") else {
+            error = "Saving \(key.name) failed: not a valid key file name"
+            return
+        }
         do {
-            try SSHKey.write(privateKey: key.privateKey, publicKeyLine: key.publicKeyLine,
-                             to: KeyStore.directories[0].appendingPathComponent(key.name))
+            try SSHKey.write(privateKey: key.privateKey, publicKeyLine: key.publicKeyLine, to: url)
             if let passphrase = key.passphrase, let info = try? SSHKey.inspect(key.privateKey, passphrase: passphrase) {
                 KeySecrets.set(passphrase, fingerprint: info.fingerprint)
             }

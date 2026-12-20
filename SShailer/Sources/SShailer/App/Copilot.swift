@@ -214,16 +214,22 @@ final class Copilot {
     // MARK: - Answers
 
     /// The first command of a ```bash block (or of a `$ cmd` line): safe to type at the prompt.
-    /// Never contains a newline, so inserting it cannot run anything.
+    /// Never contains a CR or LF, so inserting it cannot run anything (a trailing `\r` would).
     static func insertableCommand(from answer: String) -> String? {
         guard let start = answer.range(of: "```bash"),
               let bodyStart = answer[start.upperBound...].firstIndex(of: "\n"),
               answer[bodyStart...].contains("```") else {
-            return answer.split(separator: "\n").first { $0.hasPrefix("$ ") }.map { String($0.dropFirst(2)) }
+            // `Character` keeps "\r\n" as one cluster, so split on `isNewline`, not on "\n" alone.
+        let line = answer.split(whereSeparator: \.isNewline).first { $0.hasPrefix("$ ") }
+            return line.map { String($0.dropFirst(2)) }.flatMap(clean)
         }
-        let line = answer[bodyStart...].split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
-        let command = line.trimmingCharacters(in: .whitespaces)
-        return command.isEmpty ? nil : command
+        let line = answer[bodyStart...].split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        return clean(line)
+    }
+
+    private static func clean(_ line: String) -> String? {
+        let command = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        return command.isEmpty || command.utf8.contains(0x0D) || command.utf8.contains(0x0A) ? nil : command
     }
 
     static func describe(_ error: Error) -> String {

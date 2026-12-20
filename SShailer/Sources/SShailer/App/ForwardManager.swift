@@ -35,7 +35,9 @@ final class ForwardManager {
     /// Reconciles the runners with the saved hosts: stops the ones whose host changed or went away
     /// (or gave up), starts the missing ones, forgets statuses of rules that no longer exist.
     func apply(hosts: [HostProfile]) {
-        let wanted = Dictionary(uniqueKeysWithValues: hosts.filter { $0.forwards.contains { $0.enabled } }.map { ($0.id, $0) })
+        // A crafted settings file may repeat an id; the first host wins instead of trapping.
+        let wanted = Dictionary(hosts.filter { $0.forwards.contains { $0.enabled } }.map { ($0.id, $0) },
+                                uniquingKeysWith: { first, _ in first })
         for (id, runner) in runners where wanted[id].map(runner.matches) != true || runner.finished {
             runner.stop()
             runners[id] = nil

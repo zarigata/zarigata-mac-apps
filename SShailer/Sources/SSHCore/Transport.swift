@@ -306,7 +306,8 @@ final class Transport: @unchecked Sendable {
         case .password(let secret):
             // Copy the password so the pointer stays valid across EAGAIN retries; wiped below.
             let pw = secret.value
-            let pwLen = UInt32(pw.utf8.count)
+            // The C string ends at its first NUL; `utf8.count` would run past the copy when a secret holds one.
+            let pwLen = UInt32(strlen(pw))
             let userLen32 = UInt32(userLen)
             guard let pwCopy = strdup(pw) else { throw SSHError.invalidState("out of memory") }
             defer {
@@ -766,6 +767,13 @@ final class Transport: @unchecked Sendable {
         for listener in forwardListeners {
             guard let pointer = listener.pointer else { continue }
             while let channel = libssh2_channel_forward_accept(pointer) {
+                // A server that floods forwarded channels must not exhaust file descriptors.
+                guard channels.count < 256 else {
+                    libssh2_channel_set_blocking(channel, 0)
+                    libssh2_channel_close(channel)
+                    libssh2_channel_free(channel)
+                    break
+                }
                 libssh2_channel_set_blocking(channel, 0)
                 let id = ChannelID(nextChannelID)
                 nextChannelID += 1

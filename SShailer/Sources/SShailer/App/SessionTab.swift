@@ -92,7 +92,8 @@ final class SessionTab: Identifiable {
         if report.controlCharacters > 0 { findings.append("\(report.controlCharacters) control characters") }
         if report.hiddenCharacters > 0 { findings.append("\(report.hiddenCharacters) invisible characters (zero-width or bidi)") }
         for risk in report.risks { findings.append("a command that \(risk)") }
-        let preview = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(40).joined(separator: "\n")
+        if report.runsImmediately, report.lines <= 1 { findings.append("a line break at the end, so it runs at once") }
+        let preview = text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" }).prefix(40).joined(separator: "\n")
         return "The paste contains " + findings.joined(separator: ", ") + ".\n\n" + preview
     }
 

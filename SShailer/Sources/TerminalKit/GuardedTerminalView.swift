@@ -12,13 +12,31 @@ open class GuardedTerminalView: TerminalView {
 
     public override func paste(_ sender: Any) {
         let text = NSPasteboard.general.string(forType: .string) ?? ""
-        let report = InputGuard.pasteReport(text)
-        guard isPasteGuardEnabled(), report.needsReview else {
+        guard let report = review(text) else {
             super.paste(sender)
             return
         }
         Task { @MainActor in
             if await reviewPaste?(text, report) ?? true { super.paste(sender) }
         }
+    }
+
+    /// Text input clients (IME, dictation) commit through here rather than `paste`; text that carries
+    /// a line break gets the same review, because a line break runs the line.
+    public override func insertText(_ string: Any, replacementRange: NSRange) {
+        guard let text = string as? String, let report = review(text) else {
+            super.insertText(string, replacementRange: replacementRange)
+            return
+        }
+        Task { @MainActor in
+            if await reviewPaste?(text, report) ?? true { super.insertText(string, replacementRange: replacementRange) }
+        }
+    }
+
+    /// The report to review, or nil when the text needs none.
+    private func review(_ text: String) -> InputGuard.PasteReport? {
+        guard isPasteGuardEnabled() else { return nil }
+        let report = InputGuard.pasteReport(text)
+        return report.needsReview ? report : nil
     }
 }

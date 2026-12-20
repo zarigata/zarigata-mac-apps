@@ -74,8 +74,10 @@ extension AppModel {
         let redacted = Redactor.redact("PASSWORD=hunter2 " + context.text)
         checks.check("copilot redacts secrets", redacted.count == 1 && !redacted.text.contains("hunter2"),
                      "\(redacted.count) items")
-        checks.check("copilot keeps commands single-line on insert",
-                     Copilot.insertableCommand(from: "Run this:\n```bash\nls -la\nrm -rf /\n```") == "ls -la")
+        let insertable = Copilot.insertableCommand(from: "Run this:\n```bash\nls -la\nrm -rf /\n```") == "ls -la"
+            && Copilot.insertableCommand(from: "Run:\n```bash\nls -la\r\n```") == "ls -la"  // the CR is dropped, not typed
+            && Copilot.insertableCommand(from: "$ sudo apt install -y curl\r") == "sudo apt install -y curl"
+        checks.check("copilot keeps commands single-line on insert", insertable)
         if env["SPIKE_AI_LIVE"] == "1" {
             copilot.run(.ask, question: "Reply with the single word OK.", tab: tab)
             let answered = await waitFor("copilot answer", timeout: 120) { [weak self] in

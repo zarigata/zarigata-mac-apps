@@ -551,6 +551,13 @@ func vault() async {
     try! Data(repeating: 0x41, count: 9_000).write(to: garbage)
     let junk = await opens(garbage, password: "x")
     check("damaged and junk vaults are refused, not crashed", bitFlip != "opened" && junk != "opened", bitFlip)
+    // A crafted header may ask for terabytes of Argon2 memory or hours of iterations.
+    let huge = KDFParameters(memoryKiB: .max, iterations: 3, parallelism: 4)
+    let endless = KDFParameters(memoryKiB: 64 * 1024, iterations: .max, parallelism: 4)
+    let salt = Data(repeating: 1, count: 16)
+    let refusedHuge = (try? await VaultKDF.derive(password: Data("pw".utf8), salt: salt, parameters: huge)) == nil
+    let refusedEndless = (try? await VaultKDF.derive(password: Data("pw".utf8), salt: salt, parameters: endless)) == nil
+    check("oversized key derivation parameters are refused", refusedHuge && refusedEndless)
     // Cold open at the Balanced profile stays under 1.5 s (plan, Phase 11).
     let timed = work.appendingPathComponent("timed.ssvlt")
     _ = try! await Vault.create(url: timed, name: "timed", password: Secret("pw"), kdf: .balanced)
@@ -814,6 +821,36 @@ func guardCheck() {
           "\(tricky.hiddenCharacters) hidden, \(tricky.controlCharacters) control")
     let chain = InputGuard.pasteReport("echo start; rm -rf ~ | tee log && ls")
     check("risks inside chains are found", chain.risks.count == 1, "\(chain.risks)")
+    flagged("sudo -u root rm -rf /", "rm behind sudo options")
+    flagged("rm -rf -- /", "rm with an option separator")
+    flagged("rm -r -f /", "rm with split flags")
+    flagged("rm -rf \"/\"", "rm of a quoted root")
+    flagged("rm -rf ~/", "rm of home with a slash")
+    flagged("env FOO=1 rm -rf ${HOME}/", "rm behind env")
+    flagged("(rm -rf /)", "rm inside a subshell")
+    flagged("find / -name '*.tmp' -delete", "find with delete")
+    flagged("find / -type f -exec rm {} +", "find with exec rm")
+    flagged("xargs rm -rf /", "rm behind xargs")
+    flagged("git push origin +main", "push with a forced refspec")
+    flagged("git push -uf origin main", "push with a combined flag")
+    flagged("git stash clear", "stash clear")
+    flagged("chown -Rf user /", "recursive chown of root")
+    flagged("rsync -a --delete src/ /", "rsync delete")
+    flagged("diskutil eraseDisk JHFS+ New /dev/disk2", "disk erase")
+    flagged(":(){ :|:& };:", "fork bomb")
+    safe("rm -rf /tmp/scratch", "rm inside a folder")
+    safe("find . -name '*.swift'", "find in the project")
+    safe("rsync -a src/ dst/", "rsync without delete")
+    safe("sudo -u deploy ls -la", "sudo with an option")
+    safe("git checkout other-branch", "ordinary checkout")
+    let carriage = InputGuard.pasteReport("ls\rfind / -delete\r")
+    check("carriage returns split a paste", carriage.needsReview && carriage.controlCharacters == 2 && carriage.risks.count == 1,
+          "\(carriage.lines) lines, \(carriage.controlCharacters) control, \(carriage.risks)")
+    let crlf = InputGuard.pasteReport("echo one\r\nrm -rf /\r\n")
+    check("CRLF line endings split a paste too", crlf.lines == 2 && crlf.runsImmediately && crlf.risks.count == 1,
+          "\(crlf.lines) lines, runs at once \(crlf.runsImmediately), \(crlf.risks)")
+    let eager = InputGuard.pasteReport("echo one\n")
+    check("a paste that ends in a newline is reviewed", eager.needsReview && eager.runsImmediately && eager.lines == 1)
 
     print(ok ? "GUARD SELF-TEST PASSED" : "GUARD SELF-TEST FAILED")
     exit(ok ? 0 : 1)
@@ -858,7 +895,8 @@ func importCheck() {
     check("wildcard and Match blocks are skipped", parsed.skipped.count == 3 && parsed.hosts.last?.name == "laptop" && parsed.hosts.last?.username == "",
           "\(parsed.skipped)")
     check("bind address and IPv6 target parse", HostImport.bindPort("[::1]:8080").0 == "::1" && HostImport.bindPort("[::1]:8080").1 == 8080
-          && HostImport.bindPort("*:8080").0 == "" && HostImport.bindPort("8080").1 == 8080)
+          && HostImport.bindPort("*:8080").0 == "127.0.0.1" && HostImport.bindPort("8080").0 == "127.0.0.1" && HostImport.bindPort("8080").1 == 8080
+          && HostImport.bindPort("0.0.0.0:8080").0 == "0.0.0.0")
 
     let reg = """
     Windows Registry Editor Version 5.00

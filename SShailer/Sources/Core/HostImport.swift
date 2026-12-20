@@ -99,14 +99,15 @@ public enum HostImport {
         }
     }
 
-    /// Splits `[bind]:port`, `bind:port` or `port` into its bind address ("" = loopback) and port.
+    /// Splits `[bind]:port`, `bind:port` or `port` into its bind address and port. An empty bind,
+    /// `*` and `::` mean loopback, as in OpenSSH (a bare `DynamicForward 1080` is not a LAN proxy).
     public static func bindPort(_ text: String) -> (String, Int) {
         guard let colon = text.lastIndex(of: ":"), let port = Int(text[text.index(after: colon)...]), port > 0 else {
-            return ("", Int(text) ?? 0)
+            return ("127.0.0.1", Int(text) ?? 0)
         }
         var bind = String(text[..<colon])
         if bind.hasPrefix("["), bind.hasSuffix("]") { bind = String(bind.dropFirst().dropLast()) }
-        return (bind == "*" || bind == "0.0.0.0" || bind == "::" ? "" : bind, port)
+        return (bind.isEmpty || bind == "*" || bind == "::" ? "127.0.0.1" : bind, port)
     }
 
     // MARK: - PuTTY sessions

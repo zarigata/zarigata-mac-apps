@@ -38,7 +38,9 @@ enum HostAuth {
                 return .agent(socketPath: nil)
             case .keyFile(let path):
                 let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-                guard let data = try? Data(contentsOf: url) else { return nil }
+                // A path from an import may name a device file (`/dev/zero`); keys are small, so cap the read.
+                let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                guard let size, size <= 262_144, let data = try? Data(contentsOf: url) else { return nil }
                 return .publicKey(PrivateKeyMaterial(privateKey: data, passphrase: secrets.passphrase))
             case .password:
                 return secrets.password.map(AuthMethod.password)
