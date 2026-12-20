@@ -119,6 +119,18 @@ public final class SSHConnection: @unchecked Sendable {
         return SSHChannel(id: channel, transport: transport)
     }
 
+    /// Asks the server to listen on `host:port` (what `ssh -R` does); port 0 lets the server pick.
+    /// Every connection the server forwards arrives as a channel on `onAccept`.
+    func forwardListen(host: String, port: Int, onAccept: @escaping @Sendable (SSHChannel) -> Void) async throws -> Transport.RemoteListener {
+        try await transport.forwardListen(host: host, port: port) { [transport] id in
+            onAccept(SSHChannel(id: id, transport: transport))
+        }
+    }
+
+    func forwardCancel(_ listener: Transport.RemoteListener) async {
+        await transport.forwardCancel(listener)
+    }
+
     public func close() async {
         await transport.close()
     }

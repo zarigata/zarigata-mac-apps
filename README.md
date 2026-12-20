@@ -32,7 +32,7 @@ All three are written in Swift with SwiftUI or AppKit. None of them has telemetr
 
 - Terminal tabs with password, keyboard-interactive, key and ssh-agent login; host keys checked against `known_hosts`
 - SFTP browser on the same connection: drag and drop upload, download, rename, chmod, delete
-- Local (`-L`) and SOCKS5 (`-D`) forwards that reconnect by themselves
+- Local (`-L`), remote (`-R`) and SOCKS5 (`-D`) forwards that reconnect by themselves; toggle them from the menu bar
 - Passwords and passphrases in the macOS Keychain; OpenSSH, PEM and PuTTY `.ppk` keys
 - `.ssvlt` vault for a USB stick: AES-256-GCM, unlocked by an Argon2id password or a 24-word phrase
 

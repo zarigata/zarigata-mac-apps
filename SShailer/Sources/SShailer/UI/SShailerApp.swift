@@ -13,7 +13,7 @@ struct SShailerApp: App {
     @State private var model = AppModel()
 
     var body: some Scene {
-        WindowGroup("SShailer") {
+        WindowGroup("SShailer", id: "main") {
             MainWindowView()
                 .environment(model)
         }
@@ -38,6 +38,11 @@ struct SShailerApp: App {
                 .environment(model)
         }
         .defaultSize(width: 680, height: 460)
+        MenuBarExtra("SShailer", systemImage: "arrow.triangle.branch") {
+            ForwardMenu()
+                .environment(model)
+        }
+        .menuBarExtraStyle(.menu)
         Settings {
             SettingsView()
                 .environment(model)

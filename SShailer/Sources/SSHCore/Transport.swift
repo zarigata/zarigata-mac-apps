@@ -441,6 +441,7 @@ final class Transport: @unchecked Sendable {
     private func readable() {
         guard !closed else { return }
         servicePending()
+        acceptForwarded()
         readAllChannels()
         servicePending()
         updateWriteTimer()
@@ -592,6 +593,8 @@ final class Transport: @unchecked Sendable {
         Darwin.shutdown(fd, Int32(SHUT_RDWR))
         _ = try? runUntilDone(timeout: 2) { libssh2_session_free(session) }
         self.session = nil
+        // `libssh2_session_free` freed the listeners; their pointers must never be used again.
+        forwardListeners.removeAll()
     }
 
     private func updateWriteTimer() {
@@ -703,6 +706,73 @@ final class Transport: @unchecked Sendable {
             channels[id] = ChannelRecord(pointer: channel)
             return .success(id)
         }, onError: { [self] rc in SSHError.sessionError(self.session, fallback: rc) })
+    }
+
+    // MARK: - Remote forwards (`ssh -R`)
+
+    /// A port the server listens on. The pointer only lives on the transport queue and is gone
+    /// after `forwardCancel` or the session's teardown.
+    final class RemoteListener {
+        fileprivate(set) var pointer: OpaquePointer?
+        /// Port the server bound (the requested one, or the one it picked for port 0).
+        let port: Int
+        /// Called on the transport queue with every connection the server forwards.
+        let onAccept: @Sendable (ChannelID) -> Void
+
+        init(pointer: OpaquePointer, port: Int, onAccept: @escaping @Sendable (ChannelID) -> Void) {
+            self.pointer = pointer
+            self.port = port
+            self.onAccept = onAccept
+        }
+    }
+
+    private var forwardListeners: [RemoteListener] = []
+
+    /// Asks the server to listen on `host:port` for this connection (RFC 4254 `tcpip-forward`).
+    func forwardListen(host: String, port: Int, onAccept: @escaping @Sendable (ChannelID) -> Void) async throws -> RemoteListener {
+        try await execute(name: "forward.listen", { [self] () -> OpResult<RemoteListener> in
+            var bound: Int32 = 0
+            guard let pointer = host.withCString({ libssh2_channel_forward_listen_ex(session, $0, Int32(port), &bound, 16) }) else {
+                return .failure(libssh2_session_last_errno(session))
+            }
+            let listener = RemoteListener(pointer: pointer, port: Int(bound), onAccept: onAccept)
+            forwardListeners.append(listener)
+            return .success(listener)
+        }, onError: { [self] rc in
+            rc == LIBSSH2_ERROR_REQUEST_DENIED
+                ? SSHError.connect("the server refused the forward (port in use or forwarding disabled)")
+                : SSHError.sessionError(self.session, fallback: rc)
+        })
+    }
+
+    /// Stops a server-side listener. The request is fire-and-forget on purpose: a server that never
+    /// answers must not keep the connection's close waiting.
+    func forwardCancel(_ listener: RemoteListener) async {
+        _ = try? await execute(name: "forward.cancel", { [self] () -> OpResult<Void> in
+            guard let pointer = listener.pointer else { return .success(()) }
+            let rc = libssh2_channel_forward_cancel(pointer)
+            // The listener is freed unless the call only ran out of socket.
+            if rc != LIBSSH2_ERROR_EAGAIN {
+                listener.pointer = nil
+                forwardListeners.removeAll { $0 === listener }
+            }
+            return .code(rc)
+        }, onError: { [self] rc in SSHError.sessionError(self.session, fallback: rc) })
+    }
+
+    /// Takes the connections the server forwarded (`forwarded-tcpip`) off each listener. Only a
+    /// libssh2 call reads the socket, so this has to run whenever the socket does.
+    private func acceptForwarded() {
+        for listener in forwardListeners {
+            guard let pointer = listener.pointer else { continue }
+            while let channel = libssh2_channel_forward_accept(pointer) {
+                libssh2_channel_set_blocking(channel, 0)
+                let id = ChannelID(nextChannelID)
+                nextChannelID += 1
+                channels[id] = ChannelRecord(pointer: channel)
+                listener.onAccept(id)
+            }
+        }
     }
 
     /// Runs `body` with the channel's `LIBSSH2_CHANNEL` on the queue, driving `EAGAIN` to completion.

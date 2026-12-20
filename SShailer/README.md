@@ -37,7 +37,8 @@ only this app can open.
 | PuTTY `.ppk`, OpenSSH and PEM keys | ✅ | `.ppk` only | ✅ |
 | Portable vault for USB drives (`.ssvlt`) | ✅ | ❌ | ❌ |
 | Unlock a vault with a 24-word phrase instead of a password | ✅ | ❌ | ❌ |
-| Local (`-L`) and SOCKS5 (`-D`) forwards per host, auto-reconnect | ✅ | ✅ (no reconnect) | ✅ |
+| Local (`-L`), remote (`-R`) and SOCKS5 (`-D`) forwards per host, auto-reconnect | ✅ | ✅ (no reconnect) | ✅ |
+| Forward toggles in the menu bar, PAC export for the SOCKS proxy | ✅ | ❌ | ❌ |
 | Zero telemetry | ✅ | ✅ | not documented |
 
 ## Features
@@ -70,10 +71,11 @@ only this app can open.
   chmod, delete.
 
 ### Port forwarding
-- Per host: local forwards (`ssh -L`) and SOCKS5 dynamic forwards (`ssh -D`), with the local port
-  picked automatically when you leave it at 0.
+- Per host: local forwards (`ssh -L`), remote forwards (`ssh -R`) and SOCKS5 dynamic forwards
+  (`ssh -D`); port 0 lets the system pick a free one.
 - Listeners reconnect when the connection drops; the Forwards window shows every tunnel and copies
-  the rules as `ssh_config` lines.
+  the rules as `ssh_config` lines or a PAC file for the SOCKS proxy.
+- A menu bar item toggles any forward without opening the window and locks the vault.
 
 ### Small and quiet
 - About 8 MB on disk, 40–75 MB of memory in use.
@@ -112,7 +114,6 @@ are compiled by `scripts/run-tests.sh`). End-to-end self-tests that spin up a th
 
 ## Roadmap
 
-- Remote forwards (`-R`), menu bar toggles, PAC export for the SOCKS proxy.
 - **AI Copilot panel** — explain output, draft commands and troubleshoot with LM Studio, Ollama or
   any OpenAI-compatible endpoint; your data stays on your Mac.
 - Paste Guard (confirm large or dangerous pastes), Session Timeline, Secret Masker, Key Health,

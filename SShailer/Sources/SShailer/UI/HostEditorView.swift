@@ -79,10 +79,11 @@ struct HostEditorView: View {
                             .frame(width: 100)
                             TextField("Port", value: $rule.localPort, format: .number.grouping(.never), prompt: Text("free"))
                                 .frame(width: 60)
-                            .help("Local port; 0 picks a free one")
-                            if rule.kind == .local {
+                            .help(rule.kind == .remote ? "Port on the server; 0 lets it pick" : "Local port; 0 picks a free one")
+                            if rule.kind != .dynamic {
                                 Text("→")
-                                TextField("Host", text: $rule.targetHost, prompt: Text("host as the server sees it"))
+                                TextField("Host", text: $rule.targetHost,
+                                          prompt: Text(rule.kind == .remote ? "host this Mac reaches" : "host as the server sees it"))
                                 TextField("Port", value: $rule.targetPort, format: .number.grouping(.never))
                                     .frame(width: 60)
                             }

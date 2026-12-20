@@ -9,9 +9,18 @@ public enum ForwardTarget: Sendable {
     case socks5
 }
 
+/// What serves one `ForwardRule` on a connection: a local listener (`-L`, `-D`) or a server-side one (`-R`).
+public protocol ForwardService: Sendable {
+    /// Port in use once started; 0 before.
+    var actualPort: Int { get }
+    func start(on connection: SSHConnection) async throws
+    /// Stops listening and drops every tunnel.
+    func stop() async
+}
+
 /// Listens on a local TCP port and tunnels each accepted connection through `direct-tcpip`
 /// channels of one SSH connection (what `ssh -L` and `ssh -D` do).
-public final class PortForwardListener: @unchecked Sendable {
+public final class PortForwardListener: ForwardService, @unchecked Sendable {
     public let bindHost: String
     /// Port asked for; 0 lets the system pick a free one.
     public let requestedPort: Int
@@ -89,7 +98,7 @@ public final class PortForwardListener: @unchecked Sendable {
     }
 
     /// Stops listening and drops every tunnel.
-    public func stop() {
+    public func stop() async {
         queue.sync { stopOnQueue() }
     }
 
@@ -107,43 +116,11 @@ public final class PortForwardListener: @unchecked Sendable {
                 }
                 let channel = try await connection.openDirectTCPIP(host: host, port: port)
                 Log.debug("forward: channel open to \(host):\(port)")
-                await Self.pump(tcp, channel)
+                await pump(tcp, channel)
                 await channel.close()
             } catch {
                 // A failed handshake or channel open just closes the client connection.
                 Log.debug("forward: tunnel ended early: \(error)")
-            }
-        }
-    }
-
-    /// Copies both ways until both sides are done.
-    private static func pump(_ tcp: NWConnection, _ channel: SSHChannel) async {
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask {
-                // client → server
-                while true {
-                    do {
-                        let data = try await tcp.receiveData(minimum: 1, maximum: 65536)
-                        if data.isEmpty {
-                            // Client half-closed: the server may still answer.
-                            try? await channel.sendEOF()
-                            return
-                        }
-                        try await channel.write(data)
-                    } catch {
-                        // Client gone: close the channel so the other direction wakes up.
-                        await channel.close()
-                        return
-                    }
-                }
-            }
-            group.addTask {
-                // server → client
-                while true {
-                    guard let data = try? await channel.read(), !data.isEmpty else { break }
-                    do { try await SOCKS5.send(tcp, data) } catch { break }
-                }
-                tcp.cancel()
             }
         }
     }
@@ -168,6 +145,109 @@ public final class PortForwardListener: @unchecked Sendable {
         listener = nil
         tunnels.forEach { $0.cancel() }
         tunnels = []
+    }
+}
+
+/// Asks the server to listen on a port and tunnels each connection it accepts to a host:port this
+/// Mac can reach (what `ssh -R` does).
+public final class RemoteForward: ForwardService, @unchecked Sendable {
+    /// Address the server binds; empty or `0.0.0.0` listens on every interface (needs `GatewayPorts`).
+    public let bindHost: String
+    /// Port asked for; 0 lets the server pick.
+    public let requestedPort: Int
+    public let targetHost: String
+    public let targetPort: Int
+    /// Port the server bound once started; 0 before.
+    public private(set) var actualPort = 0
+
+    private let queue = DispatchQueue(label: "com.sshailer.forward.remote")
+    private var connection: SSHConnection?
+    private var listener: Transport.RemoteListener?
+    private var tunnels: [NWConnection] = []
+
+    public init(bindHost: String = "127.0.0.1", port: Int, targetHost: String, targetPort: Int) {
+        self.bindHost = bindHost
+        requestedPort = port
+        self.targetHost = targetHost
+        self.targetPort = targetPort
+    }
+
+    public func start(on connection: SSHConnection) async throws {
+        let listener = try await connection.forwardListen(host: bindHost, port: requestedPort) { [weak self] channel in
+            self?.queue.async { self?.tunnel(channel) }
+        }
+        actualPort = listener.port
+        self.listener = listener
+        self.connection = connection
+    }
+
+    public func stop() async {
+        queue.sync {
+            tunnels.forEach { $0.cancel() }
+            tunnels = []
+        }
+        guard let connection, let listener else { return }
+        self.listener = nil
+        self.connection = nil
+        await connection.forwardCancel(listener)
+    }
+
+    /// Relays one server-forwarded channel to the local target.
+    private func tunnel(_ channel: SSHChannel) {
+        let tcp = NWConnection(host: NWEndpoint.Host(targetHost), port: NWEndpoint.Port(rawValue: UInt16(clamping: targetPort))!, using: .tcp)
+        tunnels.append(tcp)
+        tcp.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .ready:
+                Log.debug("forward: remote tunnel to \(self?.targetHost ?? ""):\(self?.targetPort ?? 0)")
+                Task.detached {
+                    await pump(tcp, channel)
+                    await channel.close()
+                    tcp.cancel()
+                }
+            case .failed(let error):
+                // Nothing to relay to: tell the server the channel is gone.
+                Log.debug("forward: remote target unreachable: \(error)")
+                Task.detached { await channel.close() }
+            case .cancelled:
+                self?.queue.async { self?.tunnels.removeAll { $0 === tcp } }
+            default:
+                break
+            }
+        }
+        tcp.start(queue: queue)
+    }
+}
+
+/// Copies both ways between a TCP connection and an SSH channel until both sides are done.
+private func pump(_ tcp: NWConnection, _ channel: SSHChannel) async {
+    await withTaskGroup(of: Void.self) { group in
+        group.addTask {
+            // TCP side → channel
+            while true {
+                do {
+                    let data = try await tcp.receiveData(minimum: 1, maximum: 65536)
+                    if data.isEmpty {
+                        // The TCP side half-closed: the other side may still answer.
+                        try? await channel.sendEOF()
+                        return
+                    }
+                    try await channel.write(data)
+                } catch {
+                    // TCP side gone: close the channel so the other direction wakes up.
+                    await channel.close()
+                    return
+                }
+            }
+        }
+        group.addTask {
+            // channel → TCP side
+            while true {
+                guard let data = try? await channel.read(), !data.isEmpty else { break }
+                do { try await tcp.sendData(data) } catch { break }
+            }
+            tcp.cancel()
+        }
     }
 }
 

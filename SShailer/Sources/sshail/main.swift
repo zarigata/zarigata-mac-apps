@@ -562,7 +562,7 @@ func forwards() async {
     let clash = PortForwardListener(port: local.actualPort, target: .socks5)
     do {
         try await clash.start(on: conn)
-        clash.stop()
+        await clash.stop()
         check("a busy port is refused", false, "started anyway")
     } catch { check("a busy port is refused", true, "\(error)") }
 
@@ -576,15 +576,26 @@ func forwards() async {
     } catch { check("SOCKS5 forward connects", false, "\(error)") }
 
     let freedPort = dynamic.actualPort
-    dynamic.stop()
+    await dynamic.stop()
     let again = PortForwardListener(port: freedPort, target: .socks5)
     do {
         try await again.start(on: conn)
-        again.stop()
+        await again.stop()
         check("stop releases the port", true)
     } catch { check("stop releases the port", false, "\(error)") }
 
-    local.stop()
+    // The spike sshd binds remote forwards on its own loopback, which is this Mac's too.
+    let remote = RemoteForward(port: 0, targetHost: "127.0.0.1", targetPort: port)
+    do {
+        try await remote.start(on: conn)
+        let viaRemote = await banner(through: remote.actualPort)
+        check("remote forward connects", viaRemote?.hasPrefix("SSH-2.0-") == true, "server port \(remote.actualPort), \(viaRemote ?? "nothing")")
+        await remote.stop()
+        let gone = await banner(through: remote.actualPort)
+        check("stop releases the server port", gone == nil, gone ?? "")
+    } catch { check("remote forward connects", false, "\(error)") }
+
+    await local.stop()
     await conn.close()
     print(ok ? "FORWARDS SELF-TEST PASSED" : "FORWARDS SELF-TEST FAILED")
     exit(ok ? 0 : 1)

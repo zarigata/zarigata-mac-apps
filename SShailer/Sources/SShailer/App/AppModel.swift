@@ -17,6 +17,8 @@ final class AppModel {
     let pool = ConnectionPool()
     let knownHosts: KnownHostsStore
     let forwards: ForwardManager
+    /// Lives in the model so the menu bar extra can open the sheet even when the window is closed.
+    var showForwardsSheet = false
     private(set) var tabs: [SessionTab] = []
     var selectedTabID: UUID?
 

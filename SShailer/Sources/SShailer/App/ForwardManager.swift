@@ -72,7 +72,7 @@ final class ForwardManager {
         private let prompts: PromptCenter
         private let knownHosts: KnownHostsStore
         private let report: (ForwardRule, String, Bool) -> Void
-        private var listeners: [UUID: PortForwardListener] = [:]
+        private var listeners: [UUID: any ForwardService] = [:]
         private var task: Task<Void, Never>?
         private var stopped = false
         /// Set when `run` returns for good (authentication failed): the next `apply` starts a fresh runner.
@@ -135,24 +135,31 @@ final class ForwardManager {
                 }
                 holdsLease = true
                 for rule in host.forwards where rule.enabled && !stopped {
-                    let listener = PortForwardListener(bindHost: rule.bindHost, port: rule.localPort,
-                                                       target: rule.kind == .local ? .fixed(host: rule.targetHost, port: rule.targetPort) : .socks5)
+                    let listener: any ForwardService = switch rule.kind {
+                    case .local:
+                        PortForwardListener(bindHost: rule.bindHost, port: rule.localPort, target: .fixed(host: rule.targetHost, port: rule.targetPort))
+                    case .dynamic:
+                        PortForwardListener(bindHost: rule.bindHost, port: rule.localPort, target: .socks5)
+                    case .remote:
+                        RemoteForward(bindHost: rule.bindHost, port: rule.localPort, targetHost: rule.targetHost, targetPort: rule.targetPort)
+                    }
                     do {
                         try await listener.start(on: connection)
                         listeners[rule.id] = listener
-                        report(rule, "listening on \(rule.bindHost):\(listener.actualPort)", true)
+                        let side = rule.kind == .remote ? "server listening on" : "listening on"
+                        report(rule, "\(side) \(rule.bindHost):\(listener.actualPort)", true)
                     } catch {
                         report(rule, SessionTab.describe(error), false)
                     }
                 }
                 guard !stopped else {
-                    stopListeners()
+                    await stopListeners()
                     await releaseLease()
                     return
                 }
                 delay = 1
                 await wait()
-                stopListeners()
+                await stopListeners()
                 await releaseLease()
                 guard !stopped else { return }
                 reportAll("reconnecting…")
@@ -164,8 +171,8 @@ final class ForwardManager {
             for rule in host.forwards where rule.enabled { report(rule, detail, false) }
         }
 
-        private func stopListeners() {
-            listeners.values.forEach { $0.stop() }
+        private func stopListeners() async {
+            for listener in listeners.values { await listener.stop() }
             listeners = [:]
         }
 

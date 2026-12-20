@@ -11,7 +11,6 @@ struct MainWindowView: View {
     @State private var editingHost: HostProfile?
     @State private var showingKeys = false
     @State private var showingVaults = false
-    @State private var showingForwards = false
     @State private var deletingHost: HostProfile?
     @State private var search = ""
     @State private var quickConnect = ""
@@ -30,7 +29,7 @@ struct MainWindowView: View {
         }
         .sheet(isPresented: $showingKeys) { KeysView() }
         .sheet(isPresented: $showingVaults) { VaultsView() }
-        .sheet(isPresented: $showingForwards) { ForwardsView() }
+        .sheet(isPresented: Binding(get: { model.showForwardsSheet }, set: { model.showForwardsSheet = $0 })) { ForwardsView() }
         .onReceive(NotificationCenter.default.publisher(for: .sshailerLockVault)) { _ in model.vaults.lock() }
         .sheet(item: model.prompts.presentation) { prompt in
             PromptSheet(prompt: prompt)
@@ -128,7 +127,7 @@ struct MainWindowView: View {
                 Button { showingKeys = true } label: { Image(systemName: "key") }
                 Button { showingVaults = true } label: { Image(systemName: "lock") }
                     .help("Vaults")
-                Button { showingForwards = true } label: { Image(systemName: "arrow.triangle.branch") }
+                Button { model.showForwardsSheet = true } label: { Image(systemName: "arrow.triangle.branch") }
                     .help("Port forwards")
                     .help("Keys")
                 Button {

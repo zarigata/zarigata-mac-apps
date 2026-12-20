@@ -4,6 +4,17 @@ All notable changes to SShailer are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Remote port forwards (`ssh -R`) per host: the server listens and sends
+  connections back through SShailer to a host this Mac reaches.
+- Menu bar extra: every forward of every host as a toggle (● = listening),
+  "Port Forwards…" and "Lock Vault".
+- "Copy PAC" in the Forwards window: a proxy auto-config file that routes
+  through the enabled SOCKS5 forwards.
+
 ## [0.1.0] - 2026-12-19
 
 First public build. Everything is native Swift; the app is about 8 MB and sits
@@ -34,7 +45,6 @@ around 40–75 MB of memory with a few tabs open.
 
 ### Not yet
 
-- Remote forwards (`ssh -R`), menu bar toggles and PAC export.
 - The AI Copilot panel, the differentiators (Paste Guard, Timeline, Secret
   Masker, Key Health, Host Radar) and importers from other clients.
 - Notarized builds: the app is ad-hoc signed, so macOS asks once before the
