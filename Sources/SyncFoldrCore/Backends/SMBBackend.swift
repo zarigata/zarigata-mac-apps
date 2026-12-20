@@ -35,12 +35,8 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
             let account = Keychain.smbAccount(config)
             let password: String
             do {
-                guard let stored = try Keychain.password(service: Keychain.smbService, account: account) else {
-                    throw BackendError.keychain("No SMB password stored for \(account).")
-                }
-                password = stored
-            } catch let error as BackendError {
-                throw error
+                // No stored password means guest access (common on older NAS boxes).
+                password = try Keychain.password(service: Keychain.smbService, account: account) ?? ""
             } catch {
                 throw BackendError.keychain(error.localizedDescription)
             }
@@ -59,7 +55,8 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
             do {
                 let result = try await ProcessRunner.run(
                     executable: "/sbin/mount_smbfs",
-                    arguments: [shareURL, mountURL.path]
+                    // -N: never prompt for a password (we have no tty); guest mounts need it.
+                    arguments: (password.isEmpty ? ["-N"] : []) + [shareURL, mountURL.path]
                 )
                 if result.status != 0 {
                     let stderr = SMBBackend.redact(result.stderrText, secret: password)

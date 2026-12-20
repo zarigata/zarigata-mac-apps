@@ -171,7 +171,7 @@ struct StatusLine: View {
     var body: some View {
         HStack(spacing: 6) {
             if phase.isInFlight && phase != .paused {
-                PulsingDot(color: Theme.brass, animated: phase != .planning)
+                PulsingDot(color: Theme.brass)
             } else {
                 Circle()
                     .fill(dotColor)

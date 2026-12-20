@@ -56,6 +56,8 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "$MACOS_DIR/$APP_NAME"
 chmod 755 "$MACOS_DIR/$APP_NAME"
+# Drop local symbols: ~60% smaller binary, crash logs still symbolicate public frames.
+strip -x "$MACOS_DIR/$APP_NAME"
 
 # Optional icon, if assets/AppIcon.icns exists.
 if [[ -f "$ROOT/assets/AppIcon.icns" ]]; then

@@ -12,6 +12,7 @@ struct RootView: View {
             Rectangle()
                 .fill(Theme.hairline)
                 .frame(width: 1)
+                .ignoresSafeArea()
 
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

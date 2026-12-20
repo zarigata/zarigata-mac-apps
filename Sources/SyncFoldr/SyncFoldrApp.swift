@@ -16,6 +16,7 @@ struct SyncFoldrApp: App {
             RootView()
                 .environmentObject(model)
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1120, height: 740)
         .windowResizability(.contentMinSize)
         .commands {

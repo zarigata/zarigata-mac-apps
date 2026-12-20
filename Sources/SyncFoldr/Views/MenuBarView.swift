@@ -136,7 +136,7 @@ struct MenuBarJobRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
                 if phase.isInFlight && phase != .paused {
-                    PulsingDot(color: Theme.brass, animated: phase != .planning)
+                    PulsingDot(color: Theme.brass)
                 } else {
                     Circle()
                         .fill(dotColor)

@@ -23,14 +23,25 @@ Requires macOS 14 or later and the Xcode Command Line Tools (`swift`, `codesign`
 open build/SyncFoldr.app        # launch
 ```
 
-`./scripts/run.sh` builds the app if it is missing and opens it; `./scripts/run.sh --binary` runs the executable directly. `swift build` alone compiles the package without producing the app bundle.
+`./scripts/run.sh` builds the app if it is missing and opens it; `./scripts/run.sh --binary` runs the executable directly. `swift build` alone compiles the package without producing the app bundle. The build strips local symbols, so the app is about 3 MB.
+
+The app icon lives in `assets/AppIcon.icns`; regenerate it with `swift scripts/make-icon.swift`.
+
+### Testing against a real NAS
+
+The core suite runs offline. To also run a live two-way sync against an SMB share (it works in a throwaway `syncfoldr-test-*` folder and removes it afterwards):
+
+```sh
+SYNCFOLDR_NAS=cube.local/DRIVE2 swift test --filter NAS        # guest
+SYNCFOLDR_NAS=nas.local/Backup/alice swift test --filter NAS     # user, password from Keychain
+```
 
 ## Authentication by destination
 
 | Destination | How it authenticates |
 | --- | --- |
 | Local folder | No credentials; the folder is accessed directly. |
-| SMB share | Username and password. The password is stored in your login Keychain under service `com.syncfoldr.smb`, account `user@host/share`, and is read only by Core when mounting the share. It is never written to `jobs.json` or logs. Shares are mounted privately under `~/Library/Application Support/SyncFoldr/mounts/<hash>` with `/sbin/mount_smbfs` and unmounted when the sync finishes. |
+| SMB share | Username and password, or guest access when no password is saved (older NAS boxes such as a Seagate BlackArmor, SMB1). The password is stored in your login Keychain under service `com.syncfoldr.smb`, account `user@host/share`, and is read only by Core when mounting the share. It is never written to `jobs.json` or logs. Shares are mounted privately under `~/Library/Application Support/SyncFoldr/mounts/<hash>` with `/sbin/mount_smbfs` and unmounted when the sync finishes. |
 | SFTP | SSH keys or `ssh-agent` only. Enable Remote Login on the Mac peer (System Settings > General > Sharing > Remote Login) and make sure your key is authorized there. An optional private key path can be set per job; commands run in batch mode with `/usr/bin/ssh` and `/usr/bin/sftp`. **Password authentication is not supported.** |
 
 ## Safety model
@@ -48,7 +59,7 @@ open build/SyncFoldr.app        # launch
 - No block-level delta sync; a changed file is transferred whole (resuming partials where possible).
 - No SFTP password authentication.
 - No cloud providers (Dropbox, iCloud Drive, Google Drive and similar).
-- No SMB1; SMB2/3 via the system `mount_smbfs` only.
+- SMB goes through the system `mount_smbfs`, which still negotiates SMB1 with old NAS firmware; verified against a Seagate BlackArmor.
 - No background LaunchAgent or daemon: SyncFoldr must be running as a menu-bar app (optionally launch at login) for continuous sync and scheduled watchers.
 - Not sandboxed or Mac App Store distributed; ad-hoc signed for local use.
 - No iOS companion app.

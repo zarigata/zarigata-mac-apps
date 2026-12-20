@@ -27,7 +27,7 @@ struct SidebarView: View {
         }
         .frame(width: 260)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.sidebar)
+        .background(Theme.sidebar.ignoresSafeArea())
     }
 
     private var wordmark: some View {
@@ -223,7 +223,7 @@ struct SidebarRow: View {
     @ViewBuilder
     private var statusDot: some View {
         if isRunning {
-            PulsingDot(color: Theme.brass, animated: phase == .transferring || phase == .scanning || phase == .verifying)
+            PulsingDot(color: Theme.brass)
         } else {
             Circle()
                 .fill(dotColor)
@@ -241,21 +241,12 @@ struct SidebarRow: View {
     }
 }
 
-/// Small status dot that breathes only while work is in flight.
+/// Steady brass dot for in-flight work; the link ticks already carry the motion.
 struct PulsingDot: View {
     let color: Color
-    let animated: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: !(animated && !reduceMotion))) { context in
-            let t = animated && !reduceMotion ? context.date.timeIntervalSinceReferenceDate : 0
-            let alpha = animated && !reduceMotion ? 0.55 + 0.45 * (0.5 + 0.5 * sin(t * 4.2)) : 1
-            Circle()
-                .fill(color)
-                .frame(width: 6, height: 6)
-                .opacity(alpha)
-        }
+        Circle().fill(color).frame(width: 6, height: 6)
     }
 }
 
