@@ -1,14 +1,16 @@
 #!/bin/bash
-# Phase 0 spike (plan Appendix A, A3/A4): run a throwaway non-root sshd and exercise
-# SSHCore end to end — handshake, host-key verify, public-key + agent auth, exec, PTY,
-# multiplexed channels, SFTP, direct-tcpip, known_hosts, negative cases, RSS.
+# Integration check: run a throwaway non-root sshd and exercise SSHCore end to end — handshake,
+# host-key verify, public-key + agent auth, exec, PTY, multiplexed channels, SFTP, direct-tcpip,
+# known_hosts, negative cases (plan Appendix A, A3/A4). CI runs it after the unit tests.
 #
-# Needs no admin rights and never touches ~/.ssh. With Xcode installed the same
-# checks run under `swift test` in CI; this script is the CLT-only path.
+# Needs no admin rights and never touches ~/.ssh.
+# Env: SPIKE_DIR (fixture directory), SPIKE_PORT (2222), SPIKE_CONFIG (release),
+#      SPIKE_BIN (use this sshail instead of building one),
+#      SPIKE_EXTRA (more `sshail` subcommands to run against the same sshd, space separated).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-WORK="${SPIKE_DIR:-/private/var/folders/r9/v9c6g1r94hn61fjnsf_q_3440000gn/T/opencode/sshailer-spike}"
+WORK="${SPIKE_DIR:-$HOME/.cache/sshailer-spike}"
 PORT="${SPIKE_PORT:-2222}"
 CONFIG="${SPIKE_CONFIG:-release}"
 mkdir -p "$WORK"
@@ -52,14 +54,22 @@ echo "==> starting a private ssh-agent with the client key (for the .agent auth 
 eval "$(ssh-agent -s)" >/dev/null
 ssh-add -q "$WORK/client_key"
 
-echo "==> building sshail ($CONFIG)"
-swift build -c "$CONFIG" --product sshail 2>&1 | grep -E "error:|warning:|complete" || true
+BIN="${SPIKE_BIN:-.build/$CONFIG/sshail}"
+if [ -z "${SPIKE_BIN:-}" ]; then
+  echo "==> building sshail ($CONFIG)"
+  swift build -c "$CONFIG" --product sshail 2>&1 | grep -E "error:|warning:|complete" || true
+fi
 
 echo "==> running smoke checks"
 set +e
 SPIKE_PORT="$PORT" SPIKE_USER="$USER_NAME" SPIKE_KEY="$WORK/client_key" SPIKE_FINGERPRINT="$FINGERPRINT" SPIKE_DIR="$WORK" \
-  "${SPIKE_BIN:-.build/$CONFIG/sshail}" smoke
+  SPIKE_VAULT_DIR="$WORK/vault-scratch" "$BIN" smoke
 STATUS=$?
+for extra in ${SPIKE_EXTRA:-}; do
+  echo "==> sshail $extra"
+  SPIKE_PORT="$PORT" SPIKE_USER="$USER_NAME" SPIKE_KEY="$WORK/client_key" SPIKE_FINGERPRINT="$FINGERPRINT" SPIKE_DIR="$WORK" \
+    SPIKE_VAULT_DIR="$WORK/vault-scratch" "$BIN" "$extra" || STATUS=1
+done
 set -e
 echo "==> sshd log tail:"; tail -5 "$WORK/sshd.log" | sed 's/^/    /'
 exit $STATUS

@@ -27,6 +27,9 @@ jobs:
           swift test --skip-build
       - name: Build app + A8 budgets
         run: scripts/build-app.sh
+      - name: Integration against a local sshd
+        # scripts/spike-ssh.sh starts a throwaway sshd on 127.0.0.1:2222 and runs the sshail self-tests.
+        run: SPIKE_EXTRA="forwards keys guard import ai vault fuzz" scripts/spike-ssh.sh
 
   syncfoldr:
     runs-on: macos-latest

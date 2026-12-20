@@ -152,8 +152,8 @@ scripts/release.sh          # dist/SShailer-macos-arm64.zip + dist/SHA256SUMS
 
 `swift test` runs the unit tests (needs full Xcode; with Command Line Tools only the test bundles
 are compiled by `scripts/run-tests.sh`). End-to-end self-tests that spin up a throwaway `sshd`:
-`scripts/spike-ssh.sh`, and `sshail vault|keys|keychain|forwards|guard|ai|import` from the `sshail` tool
-(`swift build -c release --product sshail`). Memory budgets use `phys_footprint`, not `ps` RSS.
+`scripts/spike-ssh.sh`, and `sshail vault|keys|keychain|forwards|guard|ai|import|fuzz` from the `sshail` tool
+(`swift build -c release --product sshail`). CI runs the same against a local `sshd` on every push. Memory budgets use `phys_footprint`, not `ps` RSS.
 
 ## Roadmap
 

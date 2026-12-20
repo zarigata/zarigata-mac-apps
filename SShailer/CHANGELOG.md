@@ -72,6 +72,18 @@ All notable changes to SShailer are documented here. The format follows
 - `SSHAILER_SIGNING_IDENTITY` in `scripts/build-app.sh` selects a Developer ID
   certificate for release builds (ad-hoc stays the default).
 
+### Added (Phase 11)
+
+- `sshail fuzz`: coverage-guided-style mutation fuzzing of every parser (vault
+  header and payload, key files, `.ppk`, `ssh_config`, PuTTY registry and hex,
+  mnemonic, command guard, redactor, agent messages). About 7,000 damaged
+  inputs per second; a crash, a trap or a call over 0.5 s fails the run.
+- CI runs the end-to-end self-tests against a local `sshd` on every push
+  (`scripts/spike-ssh.sh` with `SPIKE_EXTRA`), including the fuzz run.
+- `sshail vault` refuses damaged and junk vault files without crashing and
+  times a cold Balanced unlock (budget 1.5 s).
+- The A1 self-test checks that every button in the window has a VoiceOver name.
+
 ### Fixed
 
 - The redactor missed secrets in names such as `db_password=` (the unit test

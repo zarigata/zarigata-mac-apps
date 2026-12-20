@@ -541,6 +541,23 @@ func vault() async {
     let oldest = await opens(URL(fileURLWithPath: file.path + ".2"), password: "hunter2")
     let first = await opens(URL(fileURLWithPath: file.path + ".3"), password: "hunter2")
     check("backups hold the older versions", older == "opened" && oldest == "opened" && first == "opened", "\(older) / \(oldest) / \(first)")
+    // A damaged file must come back as an error, never as a crash (the plan's hardening gate).
+    let broken = work.appendingPathComponent("broken.ssvlt")
+    var damaged = try! Data(contentsOf: file)
+    damaged[damaged.count / 2] ^= 0xFF
+    try! damaged.write(to: broken)
+    let bitFlip = await opens(broken, password: "hunter2")
+    let garbage = work.appendingPathComponent("garbage.ssvlt")
+    try! Data(repeating: 0x41, count: 9_000).write(to: garbage)
+    let junk = await opens(garbage, password: "x")
+    check("damaged and junk vaults are refused, not crashed", bitFlip != "opened" && junk != "opened", bitFlip)
+    // Cold open at the Balanced profile stays under 1.5 s (plan, Phase 11).
+    let timed = work.appendingPathComponent("timed.ssvlt")
+    _ = try! await Vault.create(url: timed, name: "timed", password: Secret("pw"), kdf: .balanced)
+    let startedOpen = Date()
+    let opened = await opens(timed, password: "pw")
+    let openMS = Int(Date().timeIntervalSince(startedOpen) * 1000)
+    check("cold vault open at Balanced ≤ 1.5 s", opened == "opened" && openMS <= 1500, "\(openMS) ms")
     try? fm.removeItem(at: work)
     print(ok ? "VAULT SELF-TEST PASSED" : "VAULT SELF-TEST FAILED")
     exit(ok ? 0 : 1)
@@ -893,6 +910,8 @@ if args.count > 1, args[1] == "smoke" {
     await ai()
 } else if args.count > 1, args[1] == "guard" {
     guardCheck()
+} else if args.count > 1, args[1] == "fuzz" {
+    await fuzz()
 } else {
     print("usage: sshail smoke   (env: SPIKE_PORT SPIKE_USER SPIKE_KEY SPIKE_FINGERPRINT SPIKE_DIR [SSH_AUTH_SOCK])")
     print("       sshail kdf     (Argon2id timing for the vault profiles; run the release build)")
@@ -903,5 +922,6 @@ if args.count > 1, args[1] == "smoke" {
     print("       sshail import   (ssh_config and PuTTY registry parsers)")
     print("       sshail ai       (secret redaction; SPIKE_AI_LIVE=1 adds live Ollama streaming, SPIKE_AI_MODEL to pick one)")
     print("       sshail guard    (command guard patterns and paste report)")
+    print("       sshail fuzz     (damaged vaults, keys, import text and agent messages; SPIKE_FUZZ_SECONDS, SPIKE_FUZZ_SEED, SPIKE_FUZZ_DIR)")
     print("libssh2 \(LibSSH2.version), \(LibSSH2.openSSLVersion)")
 }

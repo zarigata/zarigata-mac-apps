@@ -76,7 +76,11 @@ public final class Vault: @unchecked Sendable {
     private static func read(_ url: URL) throws -> (header: VaultHeader, headerBytes: Data, payload: Data) {
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         guard size <= VaultInfo.maxFileBytes else { throw VaultError.tooLarge("file") }
-        let bytes = (try? Data(contentsOf: url)) ?? Data()
+        return try parse((try? Data(contentsOf: url)) ?? Data())
+    }
+
+    /// Header and sealed payload of a file's bytes. Public so `sshail fuzz` can feed it damaged input.
+    public static func parse(_ bytes: Data) throws -> (header: VaultHeader, headerBytes: Data, payload: Data) {
         let magicCount = VaultInfo.formatMagic.count
         let prefix = magicCount + 4
         guard bytes.count >= prefix, Array(bytes.prefix(magicCount)) == VaultInfo.formatMagic else { throw VaultError.notAVault }
@@ -93,7 +97,8 @@ public final class Vault: @unchecked Sendable {
     }
 
     /// Opens the payload; failing here with a verified master key means the file was tampered with or damaged.
-    private static func decrypt(_ payload: Data, masterKey: Data, headerBytes: Data) throws -> [VaultRecord] {
+    /// Public for `sshail fuzz`: `masterKey` is only known to a caller who unlocked a wrapper.
+    public static func decrypt(_ payload: Data, masterKey: Data, headerBytes: Data) throws -> [VaultRecord] {
         guard let box = try? AES.GCM.SealedBox(combined: payload),
               let plaintext = try? AES.GCM.open(box, using: SymmetricKey(data: masterKey), authenticating: headerBytes) else {
             throw VaultError.corrupted("payload")
@@ -210,11 +215,11 @@ public final class Vault: @unchecked Sendable {
     }
 
     public func upsert(_ host: VaultHost) throws {
-        try upsert(VaultRecord(id: host.profile.id, kind: .host, clock: 0, updatedAt: .now, body: try encoder.encode(host)))
+        upsert(VaultRecord(id: host.profile.id, kind: .host, clock: 0, updatedAt: .now, body: try encoder.encode(host)))
     }
 
     public func upsert(_ key: VaultKey) throws {
-        try upsert(VaultRecord(id: key.id, kind: .key, clock: 0, updatedAt: .now, body: try encoder.encode(key)))
+        upsert(VaultRecord(id: key.id, kind: .key, clock: 0, updatedAt: .now, body: try encoder.encode(key)))
     }
 
     public func hosts() throws -> [VaultHost] {

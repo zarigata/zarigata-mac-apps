@@ -140,7 +140,7 @@ public final class SSHAgentServer: @unchecked Sendable {
     private let identities: [any AgentIdentity]
     private let queue = DispatchQueue(label: "com.sshailer.agent")
     private var listener: NWListener?
-    private let log = Logger(subsystem: "com.sshailer.agent", category: "server")
+    private static let log = Logger(subsystem: "com.sshailer.agent", category: "server")
 
     public init(identities: [any AgentIdentity], socketPath: String = SSHAgentServer.defaultSocketPath) {
         self.identities = identities
@@ -229,6 +229,12 @@ public final class SSHAgentServer: @unchecked Sendable {
 
     /// Runs on the connection's queue, so an identity may block on its Touch ID prompt.
     private func reply(to message: Data) -> Data {
+        Self.reply(to: message, identities: identities)
+    }
+
+    /// Answers one agent message; anything malformed gets SSH_AGENT_FAILURE.
+    /// Public so `sshail fuzz` can feed it damaged input.
+    public static func reply(to message: Data, identities: [any AgentIdentity]) -> Data {
         var reader = SSHWireReader(message)
         do {
             let type = try reader.byte()

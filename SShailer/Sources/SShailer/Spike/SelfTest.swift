@@ -1,5 +1,6 @@
 import AIKit
 import AppKit
+import ApplicationServices
 import Core
 import SwiftTerm
 
@@ -130,6 +131,29 @@ extension AppModel {
                         && UpdateChecker.isNewer("2027.1.1", than: "2026.12.20")
                         && !UpdateChecker.isNewer("2026.12.20", than: "2026.12.20")
                         && !UpdateChecker.isNewer("2026.9.1", than: "2026.10.1"))
+        // Voice Over names: every button in the window's accessibility tree must carry one (the Xcode
+        // accessibility auditor needs Xcode, which this machine lacks, so the self-test covers the naming
+        // part of the plan's audit). SwiftUI builds its tree only once an assistive client asks, so this
+        // goes through the system accessibility API on our own process, as Voice Over does.
+        let app = AXUIElementCreateApplication(getpid())
+        AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        try? await Task.sleep(for: .milliseconds(500))
+        func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+        }
+        func buttons(in element: AXUIElement, depth: Int) -> [AXUIElement] {
+            guard depth < 30 else { return [] }
+            let own = (attribute(element, kAXRoleAttribute) as? String) == kAXButtonRole ? [element] : []
+            let children = (attribute(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+            return own + children.flatMap { buttons(in: $0, depth: depth + 1) }
+        }
+        // The traffic lights are named by their subrole (Voice Over says "close button" from it).
+        let trafficLights: Set<String> = [kAXCloseButtonSubrole, kAXMinimizeButtonSubrole, kAXZoomButtonSubrole]
+        let found = buttons(in: app, depth: 0).filter { !trafficLights.contains(attribute($0, kAXSubroleAttribute) as? String ?? "") }
+        let names = found.map { (attribute($0, kAXDescriptionAttribute) as? String ?? "") + (attribute($0, kAXTitleAttribute) as? String ?? "") }
+        checks.check("buttons are named for Voice Over", found.count >= 4 && names.allSatisfy { !$0.isEmpty },
+                     "\(found.count) buttons: " + names.joined(separator: ", "))
 
         // The gate is phys_footprint (Activity Monitor's Memory column): `ps -o rss=` also counts shared
         // system-framework pages and the window's IOSurface backing store (docs/spike-results.md). First paint

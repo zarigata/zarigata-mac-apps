@@ -447,3 +447,45 @@ same `OpenAICompatibleProvider` adapter and was not exercised.
    `http://127.0.0.1:1234/v1`; discovery probes both plus 8080/8000 on launch.
 3. The provider request timeout is 120 s; a local model that is swapping needs longer than a
    stalled network, so surface "no token yet" in the UI rather than retrying silently.
+
+# Phase 11 hardening results (20 Dec 2026)
+
+## Fuzzing
+
+`sshail fuzz` (`Sources/sshail/Fuzz.swift`) mutates valid inputs of every parser with seven
+operations (bit flip, random byte, truncate, fill, insert run, delete run, copy run) and feeds the
+result to the parser. Targets: vault header (`Vault.parse`), vault payload (`Vault.decrypt` over a
+mutated record plist), generated OpenSSH and PEM key files, `.ppk`, `ssh_config`, PuTTY registry
+and hex, mnemonic, command guard, redactor and agent messages. Each run writes `last.txt`
+(target, seed, operation, base64 input) so a crash replays with `SPIKE_FUZZ_REPLAY=<trace>`.
+
+| Run | Inputs | Result |
+|---|---|---|
+| 120 s, release, M5 | 841,740 | no crash, no trap, no call over 0.5 s (≈ 7,000 inputs/s) |
+| CI step (15 s default) | 104,380 | `FUZZ SELF-TEST PASSED` |
+
+Inputs the parser rejects are counted as refused, not as failures; a crash of the process or a
+Swift trap (integer overflow, index out of range, force unwrap) is the failure the harness looks
+for. Reproduce: `sshail fuzz` (`SPIKE_FUZZ_SECONDS`, `SPIKE_FUZZ_DIR`, `SPIKE_FUZZ_SEED`).
+
+Known gap: the OpenSSH private key format is not a fuzz target because `SSHKey.inspect` refuses
+the spike key file ("DECODER routines::unsupported"); PEM keys and `.ppk` are covered.
+
+## Corrupted vault and cold unlock
+
+`sshail vault` flips one bit in the middle of a valid vault and offers a 9,000-byte file of `A`:
+both are refused with an error, never a crash. A cold unlock at Balanced (256 MiB Argon2id) takes
+**396 ms** on the M5 (budget 1.5 s).
+
+## Accessibility
+
+The A1 self-test enables the accessibility tree of its own process
+(`AXEnhancedUserInterface` on `AXUIElementCreateApplication(getpid())`) and walks it for buttons:
+all 16 found (search, toolbar, Copilot panel) carry a VoiceOver name. Traffic-light buttons are
+skipped: Voice Over names them from their subrole.
+
+## Integration in CI
+
+`.github/workflows/ci.yml` runs `SPIKE_EXTRA="forwards keys guard import ai vault fuzz"
+scripts/spike-ssh.sh` after the build on the macOS runner, so every push exercises a real `sshd`
+login, forwards, the parsers, the fuzz run and the vault budgets.
