@@ -73,7 +73,9 @@ import Testing
 private enum FixtureLoader {
     static func ppkFiles() -> [(String, Data)] {
         let path = ProcessInfo.processInfo.environment["SSHAILER_PPK_DIR"]
-            ?? "/private/var/folders/r9/v9c6g1r94hn61fjnsf_q_3440000gn/T/opencode/sshailer-spike/ppk"
+            ?? ProcessInfo.processInfo.environment["SPIKE_PPK_DIR"]
+            ?? ProcessInfo.processInfo.environment["SPIKE_DIR"].map { $0 + "/ppk" }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("sshailer-spike/ppk").path
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: path) else { return [] }
         return names.filter { $0.hasSuffix(".ppk") }.sorted().compactMap { name in
             guard let data = FileManager.default.contents(atPath: path + "/" + name) else { return nil }
