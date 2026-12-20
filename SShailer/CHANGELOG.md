@@ -51,6 +51,14 @@ All notable changes to SShailer are documented here. The format follows
   the sidebar, probed every 30 seconds over a TCP connection.
 - `sshail guard` self-test and A1 self-test checks for all of the above.
 
+### Added (Phase 9)
+
+- Settings → Import: hosts from `~/.ssh/config` (host name, user, port, key files in order,
+  local/remote/SOCKS5 forwards; wildcard and `Match` blocks are skipped with a reason, `ProxyJump`
+  is noted on the host) and PuTTY sessions from a Windows `.reg` export (SSH sessions only).
+- Hosts that are already saved with the same host, port and user are left alone.
+- `sshail import` self-test for both parsers.
+
 ## [0.1.0] - 2026-12-19
 
 First public build. Everything is native Swift; the app is about 8 MB and sits

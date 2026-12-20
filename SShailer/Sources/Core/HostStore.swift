@@ -44,6 +44,15 @@ public final class HostStore {
         refresh()
     }
 
+    /// Adds an imported host unless one with the same hostname, port and user exists. False when skipped.
+    @discardableResult
+    public func add(_ host: HostProfile) -> Bool {
+        let duplicate = hosts.contains { $0.hostname == host.hostname && $0.port == host.port && $0.username == host.username }
+        guard !duplicate, !host.hostname.isEmpty else { return false }
+        upsert(host)
+        return true
+    }
+
     /// Marks the host deleted. Connected tabs stay open until the user closes them.
     public func delete(id: UUID) {
         guard let index = records.firstIndex(where: { $0.id == id }) else { return }

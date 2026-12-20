@@ -43,6 +43,9 @@ struct SettingsView: View {
 
             AISettingsTab()
                 .tabItem { Label("AI", systemImage: "sparkles") }
+
+            ImportSettingsTab()
+                .tabItem { Label("Import", systemImage: "tray.and.arrow.down") }
         }
         .frame(width: 520, height: 460)
     }

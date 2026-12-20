@@ -802,6 +802,78 @@ func guardCheck() {
     exit(ok ? 0 : 1)
 }
 
+/// Phase 9: the ssh_config and PuTTY registry parsers.
+func importCheck() {
+    setvbuf(stdout, nil, _IONBF, 0)
+    var ok = true
+    func check(_ name: String, _ passed: Bool, _ detail: String = "") {
+        print("\(passed ? "✔" : "✘") \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+        if !passed { ok = false }
+    }
+    let config = """
+    # comment
+    Include ~/.ssh/work/*
+    Host web prod
+        HostName web.internal
+        User deploy
+        Port 2222
+        IdentityFile ~/.ssh/id_work
+        IdentityFile ~/.ssh/id_second
+        LocalForward 8080 localhost:80
+        DynamicForward 1080
+        ProxyJump bastion
+    Host *.example.com
+        User root
+    Match host laptop
+        User me
+    Host laptop
+        HostName 10.0.0.5
+    """
+    let parsed = HostImport.sshConfig(config)
+    let web = parsed.hosts.first { $0.name == "web" }
+    check("ssh config reads a host block", parsed.hosts.count == 2 && web?.hostname == "web.internal" && web?.port == 2222,
+          "\(parsed.hosts.map(\.name))")
+    check("IdentityFile keeps its order ahead of password", web?.auth == [.keyFile(path: NSHomeDirectory() + "/.ssh/id_work"),
+                                                                             .keyFile(path: NSHomeDirectory() + "/.ssh/id_second"), .password, .keyboardInteractive],
+          "\(web?.auth ?? [])")
+    check("forwards import", web?.forwards.map(\.summary) == ["8080 → localhost:80", "1080 (SOCKS5)"], "\(web?.forwards.map(\.summary) ?? [])")
+    check("ProxyJump is noted", web?.notes.contains("bastion") == true)
+    check("wildcard and Match blocks are skipped", parsed.skipped.count == 3 && parsed.hosts.last?.name == "laptop" && parsed.hosts.last?.username == "",
+          "\(parsed.skipped)")
+    check("bind address and IPv6 target parse", HostImport.bindPort("[::1]:8080").0 == "::1" && HostImport.bindPort("[::1]:8080").1 == 8080
+          && HostImport.bindPort("*:8080").0 == "" && HostImport.bindPort("8080").1 == 8080)
+
+    let reg = """
+    Windows Registry Editor Version 5.00
+
+    [HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\My%20Server]
+    "HostName"="server.example.com"
+    "PortNumber"=dword:00000016
+    "UserName"="alice"
+    "Protocol"=dword:00000005
+    "PublicKeyFile"=hex:43:3a:5c:6b:65:79:2e:70:70:6b:00
+
+    [HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\Old%20Telnet]
+    "HostName"="old.example.com"
+    "Protocol"=dword:00000001
+
+    [HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\Bare]
+    "UserName"="bob"
+
+    [HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Default%20Settings]
+    "HostName"="ignored"
+    """
+    let sessions = HostImport.puttyRegistry(reg)
+    let server = sessions.hosts.first
+    check("PuTTY session imports", sessions.hosts.count == 1 && server?.name == "My Server" && server?.hostname == "server.example.com"
+          && server?.port == 22 && server?.username == "alice", "\(sessions.hosts.map(\.displayName))")
+    check("non-SSH and nameless sessions are skipped", sessions.skipped.count == 2, "\(sessions.skipped)")
+    check("hex values decode", HostImport.decodePuttyHex("43:3a:5c:6b:65:79:00") == "C:\\key")
+
+    print(ok ? "IMPORT SELF-TEST PASSED" : "IMPORT SELF-TEST FAILED")
+    exit(ok ? 0 : 1)
+}
+
 let args = CommandLine.arguments
 if args.count > 1, args[1] == "smoke" {
     await smoke()
@@ -815,6 +887,8 @@ if args.count > 1, args[1] == "smoke" {
     await vault()
 } else if args.count > 1, args[1] == "forwards" {
     await forwards()
+} else if args.count > 1, args[1] == "import" {
+    importCheck()
 } else if args.count > 1, args[1] == "ai" {
     await ai()
 } else if args.count > 1, args[1] == "guard" {
@@ -826,6 +900,7 @@ if args.count > 1, args[1] == "smoke" {
     print("       sshail keys     (generate + inspect + PuTTY import; env: SPIKE_PPK_DIR [SPIKE_PORT SPIKE_USER SPIKE_FINGERPRINT SPIKE_AUTHORIZED_KEYS])")
     print("       sshail vault    (vault format self-test; env: SPIKE_VAULT_DIR)")
     print("       sshail forwards (local + SOCKS5 listeners over direct-tcpip; env: SPIKE_PORT SPIKE_USER SPIKE_KEY SPIKE_FINGERPRINT)")
+    print("       sshail import   (ssh_config and PuTTY registry parsers)")
     print("       sshail ai       (secret redaction; SPIKE_AI_LIVE=1 adds live Ollama streaming, SPIKE_AI_MODEL to pick one)")
     print("       sshail guard    (command guard patterns and paste report)")
     print("libssh2 \(LibSSH2.version), \(LibSSH2.openSSLVersion)")

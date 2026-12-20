@@ -45,6 +45,7 @@ only this app can open.
 | Secrets printed to the terminal are masked in the timeline and exports | ✅ | ❌ | ❌ |
 | Key Health (weak, duplicate, unused, stale keys) | ✅ | ❌ | ❌ |
 | Host Radar: reachability and latency of saved hosts in the sidebar | ✅ | ❌ | ❌ |
+| Import hosts from `~/.ssh/config` and PuTTY sessions (`.reg`) | ✅ | ❌ | ❌ |
 | Zero telemetry | ✅ | ✅ | not documented |
 
 ## Features
@@ -67,6 +68,9 @@ only this app can open.
   same key, keys no saved host uses, key files older than two years, and which hosts use each key.
 - **Host Radar** (off by default, Settings → General): the sidebar shows each host's latency in
   milliseconds or "unreachable", probed every 30 seconds with a TCP connection.
+
+- **Import** (Settings → Import): hosts from `~/.ssh/config` (key files, forwards) and PuTTY sessions
+  from a Windows `.reg` export; known hosts come straight from `~/.ssh/known_hosts`.
 
 ### Portable encrypted vault (`.ssvlt`)
 - Put your hosts and keys in one file on a USB drive and open it on any Mac with SShailer.
@@ -145,12 +149,12 @@ scripts/release.sh          # dist/SShailer-macos-arm64.zip + dist/SHA256SUMS
 
 `swift test` runs the unit tests (needs full Xcode; with Command Line Tools only the test bundles
 are compiled by `scripts/run-tests.sh`). End-to-end self-tests that spin up a throwaway `sshd`:
-`scripts/spike-ssh.sh`, and `sshail vault|keys|keychain|forwards|guard|ai` from the `sshail` tool
+`scripts/spike-ssh.sh`, and `sshail vault|keys|keychain|forwards|guard|ai|import` from the `sshail` tool
 (`swift build -c release --product sshail`). Memory budgets use `phys_footprint`, not `ps` RSS.
 
 ## Roadmap
 
-- Import from Termora, PuTTY sessions, `.ssh/config`.
+- Termora import (its exports are encrypted).
 - Notarized builds (waiting on a Developer ID).
 
 ## Security notes
