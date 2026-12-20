@@ -99,6 +99,11 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <string>Copyright © 2026 SyncFoldr. All rights reserved.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>SyncFoldr mounts SMB shares and runs secure file transfers with system tools for your sync jobs.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_smb._tcp</string>
+        <string>_sftp-ssh._tcp</string>
+    </array>
     <key>NSLocalNetworkUsageDescription</key>
     <string>SyncFoldr connects to SMB shares and SFTP hosts on your local network for two-way folder sync.</string>
 </dict>

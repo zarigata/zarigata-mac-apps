@@ -9,6 +9,8 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
     public var displayPath: String { Destination(kind: .smb, smb: config).displayPath }
 
     var cancellationCheck: (@Sendable () -> Bool)?
+    /// Used instead of the Keychain entry, e.g. to browse a share before the job is saved.
+    public var passwordOverride: String?
 
     private let stateQueue = DispatchQueue(label: "com.syncfoldr.smbbackend.state")
     private var didMount = false
@@ -36,7 +38,7 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
             let password: String
             do {
                 // No stored password means guest access (common on older NAS boxes).
-                password = try Keychain.password(service: Keychain.smbService, account: account) ?? ""
+                password = try passwordOverride ?? Keychain.password(service: Keychain.smbService, account: account) ?? ""
             } catch {
                 throw BackendError.keychain(error.localizedDescription)
             }

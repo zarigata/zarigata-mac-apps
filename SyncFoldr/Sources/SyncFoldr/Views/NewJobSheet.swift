@@ -41,6 +41,10 @@ struct NewJobSheet: View {
     @State private var usesMaxConcurrency: Bool
     @State private var maxConcurrency: String
 
+    @StateObject private var nearby = NearbyBrowser()
+    @State private var smbShares: [String] = []
+    @State private var isBrowsingShare = false
+
     @State private var validationMessage: String?
     @State private var saveError: String?
     @State private var previewJobID = UUID()
@@ -161,7 +165,11 @@ struct NewJobSheet: View {
         .onChange(of: sftpRemotePath) { _, _ in resetPreview() }
         .onChange(of: sftpIdentityFile) { _, _ in resetPreview() }
         .onChange(of: sourcePath) { _, _ in resetPreview() }
-        .onDisappear { model.clearSheetPlan() }
+        .onAppear { nearby.start() }
+        .onDisappear {
+            nearby.stop()
+            model.clearSheetPlan()
+        }
     }
 
     // MARK: Header and footer
@@ -263,6 +271,10 @@ struct NewJobSheet: View {
 
     private var destinationSection: some View {
         FormGroup(title: "Destination") {
+            FormRow(label: "Nearby", alignment: .top) {
+                nearbyList
+            }
+
             FormRow(label: "Kind") {
                 Picker("Destination kind", selection: $kind) {
                     ForEach(DestinationKind.allCases, id: \.self) { kind in
@@ -303,7 +315,19 @@ struct NewJobSheet: View {
                     field("nas.local or 192.168.1.20", text: $smbHost)
                 }
                 FormRow(label: "Share") {
-                    field("Share name", text: $smbShare)
+                    HStack(spacing: 8) {
+                        field("Share name", text: $smbShare)
+                        if !smbShares.isEmpty {
+                            Menu("Shares") {
+                                ForEach(smbShares, id: \.self) { share in
+                                    Button(share) { smbShare = share }
+                                }
+                            }
+                            .menuStyle(.borderlessButton)
+                            .tint(Theme.textSecondary)
+                            .fixedSize()
+                        }
+                    }
                 }
                 FormRow(label: "Username") {
                     field("SMB username", text: $smbUsername)
@@ -318,7 +342,13 @@ struct NewJobSheet: View {
                         .background(fieldBackground)
                 }
                 FormRow(label: "Subpath") {
-                    field("Optional folder inside the share", text: $smbSubpath)
+                    HStack(spacing: 8) {
+                        field("Optional folder inside the share", text: $smbSubpath)
+                        Button(isBrowsingShare ? "Opening" : "Browse") { browseShare() }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .disabled(isBrowsingShare || smbHost.isEmpty || smbShare.isEmpty)
+                            .help("Open the share and pick a folder inside it")
+                    }
                 }
             case .sftp:
                 FormRow(label: "Host") {
@@ -361,6 +391,107 @@ struct NewJobSheet: View {
                     .foregroundStyle(Theme.textMuted)
                     .padding(.leading, 164)
             }
+        }
+    }
+
+    // MARK: Nearby
+
+    private var nearbyList: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if nearby.places.isEmpty {
+                Text("Looking for servers and disks on this network")
+                    .font(Theme.ui(12))
+                    .foregroundStyle(Theme.textMuted)
+                    .frame(height: 32)
+            }
+            ForEach(nearby.places) { place in
+                Button { pick(place) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: place.symbol)
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(width: 18)
+                        Text(place.name)
+                            .font(Theme.ui(13))
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(place.detail)
+                            .font(Theme.mono(11))
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+                .buttonStyle(NearbyRowStyle(isSelected: isCurrent(place)))
+                .help(place.address)
+            }
+        }
+        .frame(maxWidth: 520, alignment: .leading)
+    }
+
+    private func isCurrent(_ place: NearbyPlace) -> Bool {
+        switch place.kind {
+        case .smb: return kind == .smb && smbHost == place.address
+        case .sftp: return kind == .sftp && sftpHost == place.address
+        case .volume: return kind == .local && localPath.hasPrefix(place.address)
+        }
+    }
+
+    private func pick(_ place: NearbyPlace) {
+        clearValidation()
+        switch place.kind {
+        case .smb:
+            kind = .smb
+            smbHost = place.address
+            if smbUsername.isEmpty { smbUsername = "guest" }
+            smbShares = []
+            Task {
+                let shares = await SMBShares.list(host: place.address)
+                guard smbHost == place.address else { return }
+                smbShares = shares
+                if smbShare.isEmpty, shares.count == 1 { smbShare = shares[0] }
+            }
+        case .sftp:
+            kind = .sftp
+            sftpHost = place.address
+        case .volume:
+            kind = .local
+            localPath = PathPicker.chooseFolder(title: "Choose a folder on \(place.name)", prompt: "Choose",
+                                                initialDirectory: place.address) ?? place.address
+        }
+    }
+
+    /// Mounts the share privately (typed password, else Keychain, else guest), lets the user pick
+    /// a folder in it, and stores that folder relative to the share.
+    private func browseShare() {
+        let config = SMBConfig(host: smbHost.trimmingCharacters(in: .whitespaces),
+                               share: smbShare.trimmingCharacters(in: .whitespaces),
+                               username: smbUsername.isEmpty ? "guest" : smbUsername)
+        let backend = SMBBackend(config: config)
+        if !smbPassword.isEmpty { backend.passwordOverride = smbPassword }
+        isBrowsingShare = true
+        clearValidation()
+        Task {
+            defer { isBrowsingShare = false }
+            do {
+                try await backend.connect()
+            } catch {
+                saveError = "Could not open \(config.share) on \(config.host): \(error.localizedDescription)"
+                return
+            }
+            let root = backend.mountPoint.standardizedFileURL.path
+            let start = smbSubpath.isEmpty ? root : root + "/" + smbSubpath
+            if let picked = PathPicker.chooseFolder(title: "Choose a folder in \(config.share)", prompt: "Choose",
+                                                    initialDirectory: start) {
+                let path = URL(fileURLWithPath: picked).standardizedFileURL.path
+                if path == root {
+                    smbSubpath = ""
+                } else if path.hasPrefix(root + "/") {
+                    smbSubpath = String(path.dropFirst(root.count + 1))
+                } else {
+                    saveError = "Pick a folder inside \(config.share)."
+                }
+            }
+            await backend.disconnect()
         }
     }
 
@@ -737,6 +868,38 @@ struct DialogFrameModifier: ViewModifier {
             content
                 .frame(maxWidth: 1440, alignment: .leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+}
+
+/// One row in the Nearby list: quiet until hovered, a surface step when it is the current destination.
+private struct NearbyRowStyle: ButtonStyle {
+    let isSelected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        RowBody(configuration: configuration, isSelected: isSelected)
+    }
+
+    struct RowBody: View {
+        let configuration: ButtonStyleConfiguration
+        let isSelected: Bool
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(
+                    RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                        .fill(isSelected ? Theme.active : hovering ? Theme.hover : Color.clear)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                        .strokeBorder(isSelected ? Theme.hairlineStrong : Color.clear, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+                .opacity(configuration.isPressed ? 0.8 : 1)
+                .onHover { hovering = $0 }
         }
     }
 }

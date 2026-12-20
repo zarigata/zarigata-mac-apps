@@ -2,8 +2,9 @@
 # Builds Coca and installs it to /Applications, then starts it.
 set -e
 cd "$(dirname "$0")"
-APP=/Applications/Coca.app
-pkill -x Coca || true
+# APP=dist/Coca.app NO_OPEN=1 ./install.sh builds a bundle elsewhere without starting it (used by CI).
+APP="${APP:-/Applications/Coca.app}"
+[ -n "$NO_OPEN" ] || pkill -x Coca || true
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O Coca.swift -o "$APP/Contents/MacOS/Coca"
@@ -20,5 +21,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 codesign -s - --force "$APP"
+[ -n "$NO_OPEN" ] && exit 0
 open "$APP"
 echo "Coca installed. Look for the skull in your menu bar."

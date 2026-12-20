@@ -127,3 +127,22 @@ struct LinkProfilerTests {
         #expect(profile == nil)
     }
 }
+
+@Suite("SMBShares")
+struct SMBSharesTests {
+    @Test func parsesSmbutilViewSkippingPipesAndAdminShares() {
+        let output = """
+        Share                                           Type    Comments
+        -------------------------------
+        IPC$                                            Pipe    IPC Service (Seagate BlackArmor NAS)
+        DRIVE2                                          Disk    DRIVE 2 - 2TB
+        Team Files                                      Disk
+        ADMIN$                                          Disk    Remote admin
+        DRIVE1                                          Disk    DRIVE 1 - RAID1 1TB
+
+        3 shares listed
+        """
+        #expect(SMBShares.parse(output) == ["DRIVE2", "Team Files", "DRIVE1"])
+        #expect(SMBShares.parse("") == [])
+    }
+}

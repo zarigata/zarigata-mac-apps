@@ -12,6 +12,7 @@ A native macOS two-way folder sync app for people who keep work on a Mac, a NAS 
 - **Continuous sync and menu bar** — FSEvents watches the source folder with a debounce and a fallback scan timer; the menu bar extra shows overall and per-job status and offers Sync now, Pause/Resume, Open and Quit even when the window is closed.
 - **Launch at login** — optional `SMAppService.mainApp` registration from Settings.
 - **Destinations** — local folder, SMB share, SFTP.
+- **Nearby list** — the destination form lists SMB servers and SFTP hosts found over Bonjour, plus mounted network shares and external disks. Picking an SMB server fills in its address and offers its shares (listed as guest) in a menu next to the Share field. **Browse** mounts the share (typed password, Keychain or guest) and opens it in the standard folder picker so you click to the subfolder instead of typing it; picking a disk opens the picker on that disk.
 - **Plan preview** — dry-run scan that lists grouped action counts, total bytes and per-file reasons without writing anything.
 
 ## Build and run
