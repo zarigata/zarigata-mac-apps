@@ -1,3 +1,4 @@
+import AIKit
 import Core
 import Foundation
 import KeychainCore
@@ -672,6 +673,54 @@ func receiveChunk(_ tcp: NWConnection, minimum: Int, maximum: Int) async throws 
     }
 }
 
+/// Phase 7: secret redaction (always) and, with SPIKE_AI_LIVE=1, one streamed answer over each protocol
+/// from a local Ollama (SPIKE_AI_MODEL picks the model, else the first one listed).
+func ai() async {
+    setvbuf(stdout, nil, _IONBF, 0)
+    var ok = true
+    func check(_ name: String, _ passed: Bool, _ detail: String = "") {
+        print("\(passed ? "✔" : "✘") \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+        if !passed { ok = false }
+    }
+    let secrets = Redactor.redact("export TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123\nsshpass -p hunter2 ssh box\nAWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCY")
+    check("secrets are redacted", secrets.count >= 3 && !secrets.text.contains("hunter2") && !secrets.text.contains("ghp_")
+          && !secrets.text.contains("wJalr"), "\(secrets.count) items")
+    let plain = Redactor.redact("$ ls -la\ntotal 32\ndrwxr-xr-x 12 zari staff 384 Dec 20 10:00 .\nPermission denied (publickey)")
+    check("plain terminal output is untouched", plain.count == 0, plain.text)
+
+    let env = ProcessInfo.processInfo.environment
+    guard env["SPIKE_AI_LIVE"] == "1" else {
+        print(ok ? "AI SELF-TEST PASSED (offline part)" : "AI SELF-TEST FAILED")
+        exit(ok ? 0 : 1)
+    }
+    let ollama = OllamaProvider()
+    let status = await ollama.probe()
+    check("Ollama is running", status.isRunning, status.version ?? "nothing at 127.0.0.1:11434")
+    guard status.isRunning else { print("AI SELF-TEST FAILED"); exit(1) }
+    let listed = (try? await ollama.listModels())?.first?.name ?? ""
+    let model = env["SPIKE_AI_MODEL"] ?? listed
+    check("a model is available", !model.isEmpty, model)
+
+    func answer(from provider: any AIProvider) async -> String {
+        var text = ""
+        do {
+            let stream = provider.stream(ChatRequest(messages: [.user("Reply with the single word OK.")], temperature: 0), model: model)
+            for try await piece in stream { text += piece }
+        } catch {
+            return "error: \(error)"
+        }
+        return text
+    }
+    let native = await answer(from: ollama)
+    check("Ollama native API streams an answer", !native.isEmpty && !native.hasPrefix("error:"), String(native.prefix(60)))
+    let compatible = await answer(from: OpenAICompatibleProvider(baseURL: "http://127.0.0.1:11434/v1", name: "Ollama /v1"))
+    check("OpenAI-compatible endpoint streams an answer", !compatible.isEmpty && !compatible.hasPrefix("error:"), String(compatible.prefix(60)))
+    let blocked = await answer(from: OpenAICompatibleProvider(baseURL: "http://127.0.0.1:9/v1"))
+    check("a dead endpoint reports an error", blocked.hasPrefix("error:"), String(blocked.prefix(60)))
+    print(ok ? "AI SELF-TEST PASSED" : "AI SELF-TEST FAILED")
+    exit(ok ? 0 : 1)
+}
+
 let args = CommandLine.arguments
 if args.count > 1, args[1] == "smoke" {
     await smoke()
@@ -685,6 +734,8 @@ if args.count > 1, args[1] == "smoke" {
     await vault()
 } else if args.count > 1, args[1] == "forwards" {
     await forwards()
+} else if args.count > 1, args[1] == "ai" {
+    await ai()
 } else {
     print("usage: sshail smoke   (env: SPIKE_PORT SPIKE_USER SPIKE_KEY SPIKE_FINGERPRINT SPIKE_DIR [SSH_AUTH_SOCK])")
     print("       sshail kdf     (Argon2id timing for the vault profiles; run the release build)")
@@ -692,5 +743,6 @@ if args.count > 1, args[1] == "smoke" {
     print("       sshail keys     (generate + inspect + PuTTY import; env: SPIKE_PPK_DIR [SPIKE_PORT SPIKE_USER SPIKE_FINGERPRINT SPIKE_AUTHORIZED_KEYS])")
     print("       sshail vault    (vault format self-test; env: SPIKE_VAULT_DIR)")
     print("       sshail forwards (local + SOCKS5 listeners over direct-tcpip; env: SPIKE_PORT SPIKE_USER SPIKE_KEY SPIKE_FINGERPRINT)")
+    print("       sshail ai       (secret redaction; SPIKE_AI_LIVE=1 adds live Ollama streaming, SPIKE_AI_MODEL to pick one)")
     print("libssh2 \(LibSSH2.version), \(LibSSH2.openSSLVersion)")
 }

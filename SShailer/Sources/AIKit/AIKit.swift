@@ -314,3 +314,51 @@ public struct OpenAICompatibleProvider: AIProvider {
         }
     }
 }
+
+// MARK: - Secret redaction (runs before any terminal text leaves the Mac)
+
+public enum Redactor {
+    /// Text with secrets replaced by `[redacted]`, and how many were found.
+    public struct Result: Equatable, Sendable {
+        public let text: String
+        public let count: Int
+    }
+
+    /// The secret is replaced; `\1`-style groups keep the surrounding words.
+    private static let rules: [(pattern: String, template: String)] = [
+        // Key files pasted into a terminal.
+        ("-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", "[redacted key]"),
+        // `Authorization: Bearer xyz`, `Authorization: Basic xyz`.
+        ("(?i)(authorization:\\s*(?:bearer|basic)\\s+)\\S+", "$1[redacted]"),
+        // Tokens with known shapes: AWS, GitHub, Slack, OpenAI-style, Google, JWTs.
+        ("\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b|\\bgh[pousr]_[A-Za-z0-9]{20,}|\\bxox[baprs]-[A-Za-z0-9-]{10,}|\\bsk-[A-Za-z0-9]{20,}|\\bAIza[0-9A-Za-z_-]{35}\\b|\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{5,}\\b", "[redacted]"),
+        // `PASSWORD=xyz`, `export TOKEN="xyz"`, `password: xyz`.
+        ("(?i)\\b(password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)(\\s*[=:]\\s*)(\"[^\"]*\"|'[^']*'|\\S+)", "$1$2[redacted]"),
+        // `sshpass -p xyz`, `--password xyz`, `mysql -pxyz`.
+        ("(?i)(\\s--?(?:password|passwd|passphrase|token)\\s+)(\"[^\"]*\"|'[^']*'|\\S+)", "$1[redacted]"),
+        // `mysql -pxyz`, `sshpass -p xyz`; a bare number stays (`ssh -p 22` is a port).
+        ("(?i)(\\s-[pP]\\s*)(?!\\d+\\b)\\S+", "$1[redacted]"),
+        // `https://user:password@host/`.
+        ("([a-z][a-z0-9+.-]*://[^/\\s:@]+:)[^@\\s/]+@", "$1[redacted]@"),
+        // Entropy heuristic: long mixed alphanumeric runs that are not plain words (commit hashes go too).
+        ("\\b(?=[A-Za-z0-9+/=_-]*[0-9])(?=[A-Za-z0-9+/=_-]*[A-Za-z])[A-Za-z0-9+/=_-]{24,}\\b", "[redacted]"),
+    ]
+
+    private static let expressions: [(NSRegularExpression, String)] = rules.compactMap { rule in
+        guard let regex = try? NSRegularExpression(pattern: rule.pattern) else { return nil }
+        return (regex, rule.template)
+    }
+
+    public static func redact(_ text: String) -> Result {
+        var output = text
+        var count = 0
+        for (regex, template) in expressions {
+            let range = NSRange(output.startIndex..., in: output)
+            let matches = regex.numberOfMatches(in: output, range: range)
+            guard matches > 0 else { continue }
+            count += matches
+            output = regex.stringByReplacingMatches(in: output, range: range, withTemplate: template)
+        }
+        return Result(text: output, count: count)
+    }
+}

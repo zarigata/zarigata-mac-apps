@@ -23,8 +23,8 @@ while you work. It speaks SSH through libssh2 1.11 and OpenSSL 3.6, keeps secret
 Keychain, and can carry your hosts and keys on a USB stick inside an encrypted `.ssvlt` vault that
 only this app can open.
 
-> Status: **0.1 — early public build.** The core is solid and self-tested; the AI Copilot panel and
-> the extra safety features are on the [roadmap](#roadmap). Follow the repo to hear about each release.
+> Status: **0.1 — early public build.** The core is solid and self-tested; the extra safety
+> features are on the [roadmap](#roadmap). Follow the repo to hear about each release.
 
 ## Why SShailer
 
@@ -39,6 +39,7 @@ only this app can open.
 | Unlock a vault with a 24-word phrase instead of a password | ✅ | ❌ | ❌ |
 | Local (`-L`), remote (`-R`) and SOCKS5 (`-D`) forwards per host, auto-reconnect | ✅ | ✅ (no reconnect) | ✅ |
 | Forward toggles in the menu bar, PAC export for the SOCKS proxy | ✅ | ❌ | ❌ |
+| AI Copilot on the session (local model, secrets redacted before sending) | ✅ | ❌ | ❌ |
 | Zero telemetry | ✅ | ✅ | not documented |
 
 ## Features
@@ -77,6 +78,19 @@ only this app can open.
   the rules as `ssh_config` lines or a PAC file for the SOCKS proxy.
 - A menu bar item toggles any forward without opening the window and locks the vault.
 
+### AI Copilot (⌥⌘A)
+- A panel beside the terminal with one click per question: **Explain** what happened, **Fix** the
+  error, write a **Command** from plain English, **Summarize** the session as a runbook, turn the
+  working commands into a **Snippet** — or ask anything about the session.
+- Runs on your own Mac with **Ollama** (`127.0.0.1:11434`), **LM Studio** (`127.0.0.1:1234/v1`) or
+  any OpenAI-compatible server (llama.cpp, vLLM). Settings → AI probes the usual ports for you.
+  "Local models only" (on by default) refuses any endpoint that is not this Mac.
+- Secrets never leave the terminal: passwords, tokens, API keys, URLs with credentials, private key
+  blocks and long random strings are replaced with `[redacted]` before the prompt is built, and the
+  panel shows how many items it removed. History lives in memory only.
+- The model never types for you. A proposed command gets an **Insert at prompt** button that puts
+  one line at the cursor; you press Return yourself.
+
 ### Small and quiet
 - About 8 MB on disk, 40–75 MB of memory in use.
 - No account, no cloud, no analytics. The app only opens the connections you configure.
@@ -114,8 +128,6 @@ are compiled by `scripts/run-tests.sh`). End-to-end self-tests that spin up a th
 
 ## Roadmap
 
-- **AI Copilot panel** — explain output, draft commands and troubleshoot with LM Studio, Ollama or
-  any OpenAI-compatible endpoint; your data stays on your Mac.
 - Paste Guard (confirm large or dangerous pastes), Session Timeline, Secret Masker, Key Health,
   Host Radar.
 - Import from Termora, PuTTY sessions, `.ssh/config`.
@@ -125,7 +137,8 @@ are compiled by `scripts/run-tests.sh`). End-to-end self-tests that spin up a th
 
 - Secrets go to the Keychain; vaults are AES-256-GCM with the header as AAD and Argon2id or
   PBKDF2-HMAC-SHA512 key derivation. The file format is documented in `Sources/VaultCore/Vault.swift`.
-- SShailer never phones home. AI features (when shipped) call only the endpoint you configure.
+- SShailer never phones home. The Copilot calls only the endpoint configured in Settings → AI, and
+  redacts secrets from the terminal text before building the prompt.
 - Found a problem? Open an [issue](https://github.com/zarigata/zarigata-mac-apps/issues) or a pull request.
 
 ## Third-party components

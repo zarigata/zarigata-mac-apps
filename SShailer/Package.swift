@@ -111,7 +111,7 @@ let package = Package(
             .product(name: "SwiftArgon2", package: "argon2-swift"),
         ]),
         .executableTarget(name: "SShailer", dependencies: ["Core", "SSHCore", "KeychainCore", "KeyOps", "VaultCore", "TerminalKit", "AgentKit", "AIKit"]),
-        .executableTarget(name: "sshail", dependencies: ["Core", "SSHCore", "KeychainCore", "KeyOps", "VaultCore"]),
+        .executableTarget(name: "sshail", dependencies: ["Core", "SSHCore", "KeychainCore", "KeyOps", "VaultCore", "AIKit"]),
 
         // MARK: Tests
         .testTarget(name: "CoreTests", dependencies: ["Core"], swiftSettings: testingSwiftSettings, linkerSettings: testingLinkerSettings),

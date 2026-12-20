@@ -15,6 +15,22 @@ All notable changes to SShailer are documented here. The format follows
 - "Copy PAC" in the Forwards window: a proxy auto-config file that routes
   through the enabled SOCKS5 forwards.
 
+### Added (Phase 7)
+
+- AI Copilot panel (`⌥⌘A`, toolbar sparkles): Explain, Fix, Command, Summarize,
+  Snippet and free questions about the current session; answers stream in as
+  Markdown, with "Insert at prompt" (one line, never auto-run) and Copy code.
+- Settings → AI: Ollama or any OpenAI-compatible endpoint (LM Studio,
+  llama.cpp, vLLM), "Detect local servers" (probes 11434/1234/8080/8000),
+  model, temperature, context lines, "Local models only" (default on).
+- Secret redaction before any terminal text leaves the Mac: assignments
+  (`PASSWORD=…`), flags (`sshpass -p …`, `mysql -p…`), Authorization headers,
+  URL credentials, known token shapes (AWS, GitHub, Slack, OpenAI, Google,
+  JWT), private key blocks and long mixed alphanumeric runs; the panel shows
+  the number of redacted items. History is in memory only.
+- `sshail ai` self-test (redaction; `SPIKE_AI_LIVE=1` adds live Ollama
+  streaming over both protocols) and A1 self-test Copilot checks.
+
 ## [0.1.0] - 2026-12-19
 
 First public build. Everything is native Swift; the app is about 8 MB and sits

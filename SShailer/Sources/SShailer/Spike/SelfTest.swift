@@ -1,3 +1,4 @@
+import AIKit
 import AppKit
 import Core
 import SwiftTerm
@@ -31,6 +32,8 @@ extension AppModel {
                                   auth: [.keyFile(path: keyPath)])
         // The memory gate is measured at the standard window size; macOS otherwise restores the last frame.
         NSApp.windows.first { $0.isVisible }?.setContentSize(NSSize(width: 1000, height: 640))
+        // The Copilot inspector stays open for the whole run, so its views are part of the memory gate.
+        showCopilot = true
         let tab = connect(to: profile)
         let connected = await waitFor("connection") { tab.phase == .connected }
         checks.check("connects through the app path (key file, TOFU)", connected, connected ? tab.host.endpoint : SelfTest.describe(tab.phase))
@@ -61,6 +64,27 @@ extension AppModel {
         let expected = "SPIKE_OK 42 size=\(dims.rows) \(dims.cols)"
         let typed = await waitFor("echo output") { screen().contains(expected) }
         checks.check("typing works", typed, "\"\(expected)\" on screen: \(typed)")
+
+        // Phase 7: the Copilot reads the live terminal and redacts what it sends; with SPIKE_AI_LIVE=1 it also
+        // streams one answer from the local Ollama.
+        let context = Copilot.context(for: tab, lines: 40)
+        checks.check("copilot context comes from the terminal", context.lines > 0 && context.text.contains("SPIKE_OK"),
+                     "\(context.lines) lines")
+        let redacted = Redactor.redact("PASSWORD=hunter2 " + context.text)
+        checks.check("copilot redacts secrets", redacted.count == 1 && !redacted.text.contains("hunter2"),
+                     "\(redacted.count) items")
+        checks.check("copilot keeps commands single-line on insert",
+                     Copilot.insertableCommand(from: "Run this:\n```bash\nls -la\nrm -rf /\n```") == "ls -la")
+        if env["SPIKE_AI_LIVE"] == "1" {
+            copilot.run(.ask, question: "Reply with the single word OK.", tab: tab)
+            let answered = await waitFor("copilot answer", timeout: 120) { [weak self] in
+                guard let self, let last = self.copilot.history.last, !self.copilot.isWorking else { return false }
+                return !last.answer.isEmpty || last.failed
+            }
+            let answer = copilot.history.last?.answer ?? ""
+            checks.check("copilot streams an answer", answered && !answer.isEmpty,
+                         String(answer.prefix(60)) + (copilot.error.map { " error: \($0)" } ?? ""))
+        }
 
         // The gate is phys_footprint (Activity Monitor's Memory column): `ps -o rss=` also counts shared
         // system-framework pages and the window's IOSurface backing store (docs/spike-results.md). First paint

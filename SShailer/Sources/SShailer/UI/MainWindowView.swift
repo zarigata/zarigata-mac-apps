@@ -23,6 +23,15 @@ struct MainWindowView: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 420)
         } detail: {
             WorkspaceView()
+                .inspector(isPresented: Binding(get: { model.showCopilot }, set: { model.showCopilot = $0 })) {
+                    if let tab = model.selectedTab {
+                        CopilotPanel(tab: tab)
+                            .inspectorColumnWidth(min: 300, ideal: 360, max: 520)
+                    } else {
+                        ContentUnavailableView("No session", systemImage: "sparkles",
+                                               description: Text("Open a session to ask its Copilot."))
+                    }
+                }
         }
         .sheet(item: $editingHost) { host in
             HostEditorView(host: host)
@@ -129,7 +138,9 @@ struct MainWindowView: View {
                     .help("Vaults")
                 Button { model.showForwardsSheet = true } label: { Image(systemName: "arrow.triangle.branch") }
                     .help("Port forwards")
-                    .help("Keys")
+                Button { model.showCopilot.toggle() } label: { Image(systemName: "sparkles") }
+                    .help("Copilot")
+                    .keyboardShortcut("a", modifiers: [.command, .option])
                 Button {
                     if let host = selectedHostID.flatMap({ model.hosts.host(with: $0) }) { model.connect(to: host) }
                 } label: { Image(systemName: "bolt.horizontal") }

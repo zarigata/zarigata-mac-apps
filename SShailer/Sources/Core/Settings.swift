@@ -69,6 +69,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var fontSize: Double
     public var theme: String
     public var scrollbackLines: Int
+    public var ai: AISettings
 
     public init(reopenTabs: Bool = true,
                 defaultUsername: String = NSUserName(),
@@ -76,7 +77,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 fontName: String = "Menlo",
                 fontSize: Double = 12,
                 theme: String = "SShailer Dark",
-                scrollbackLines: Int = 500) {
+                scrollbackLines: Int = 500,
+                ai: AISettings = AISettings()) {
         self.reopenTabs = reopenTabs
         self.defaultUsername = defaultUsername
         self.knownHostsPath = knownHostsPath
@@ -84,10 +86,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.fontSize = fontSize
         self.theme = theme
         self.scrollbackLines = scrollbackLines
+        self.ai = ai
     }
 
     private enum CodingKeys: String, CodingKey {
-        case reopenTabs, defaultUsername, knownHostsPath, fontName, fontSize, theme, scrollbackLines
+        case reopenTabs, defaultUsername, knownHostsPath, fontName, fontSize, theme, scrollbackLines, ai
     }
 
     /// Every key is optional on read, so a setting added later starts at its default.
@@ -101,6 +104,48 @@ public struct AppSettings: Codable, Equatable, Sendable {
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? defaults.fontSize
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? defaults.theme
         scrollbackLines = try c.decodeIfPresent(Int.self, forKey: .scrollbackLines) ?? defaults.scrollbackLines
+        ai = try c.decodeIfPresent(AISettings.self, forKey: .ai) ?? defaults.ai
+    }
+}
+
+/// The Copilot's endpoint and behaviour. Secrets are redacted before anything leaves the Mac.
+public struct AISettings: Codable, Equatable, Sendable {
+    public static let ollama = "Ollama"
+    public static let openAI = "OpenAI-compatible"
+
+    /// `AISettings.ollama` or `AISettings.openAI`.
+    public var provider: String
+    /// API root: Ollama `http://127.0.0.1:11434`, LM Studio `http://127.0.0.1:1234/v1`.
+    public var baseURL: String
+    /// Empty = the first model the server lists.
+    public var model: String
+    public var temperature: Double
+    /// Terminal lines sent as context.
+    public var contextLines: Int
+    /// Refuse endpoints that are not on this Mac.
+    public var localOnly: Bool
+
+    public init(provider: String = AISettings.ollama, baseURL: String = "http://127.0.0.1:11434",
+                model: String = "", temperature: Double = 0.2, contextLines: Int = 80, localOnly: Bool = true) {
+        self.provider = provider
+        self.baseURL = baseURL
+        self.model = model
+        self.temperature = temperature
+        self.contextLines = contextLines
+        self.localOnly = localOnly
+    }
+
+    private enum CodingKeys: String, CodingKey { case provider, baseURL, model, temperature, contextLines, localOnly }
+
+    public init(from decoder: Decoder) throws {
+        let defaults = AISettings()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? defaults.provider
+        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? defaults.baseURL
+        model = try c.decodeIfPresent(String.self, forKey: .model) ?? defaults.model
+        temperature = try c.decodeIfPresent(Double.self, forKey: .temperature) ?? defaults.temperature
+        contextLines = try c.decodeIfPresent(Int.self, forKey: .contextLines) ?? defaults.contextLines
+        localOnly = try c.decodeIfPresent(Bool.self, forKey: .localOnly) ?? defaults.localOnly
     }
 }
 

@@ -29,7 +29,10 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("Terminal", systemImage: "terminal") }
+
+            AISettingsTab()
+                .tabItem { Label("AI", systemImage: "sparkles") }
         }
-        .frame(width: 480, height: 280)
+        .frame(width: 520, height: 380)
     }
 }

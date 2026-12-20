@@ -17,8 +17,11 @@ final class AppModel {
     let pool = ConnectionPool()
     let knownHosts: KnownHostsStore
     let forwards: ForwardManager
+    let copilot: Copilot
     /// Lives in the model so the menu bar extra can open the sheet even when the window is closed.
     var showForwardsSheet = false
+    /// The Copilot inspector column; toggled from the toolbar and ⌥⌘A.
+    var showCopilot = false
     private(set) var tabs: [SessionTab] = []
     var selectedTabID: UUID?
 
@@ -35,6 +38,7 @@ final class AppModel {
             : AppData.directory.appendingPathComponent("known_hosts").path
         knownHosts = KnownHostsStore(path: (knownHostsPath as NSString).expandingTildeInPath)
         forwards = ForwardManager(pool: pool, prompts: prompts, knownHosts: knownHosts)
+        copilot = Copilot(settings: settings)
         restoreTabs()
     }
 
