@@ -40,6 +40,11 @@ only this app can open.
 | Local (`-L`), remote (`-R`) and SOCKS5 (`-D`) forwards per host, auto-reconnect | ✅ | ✅ (no reconnect) | ✅ |
 | Forward toggles in the menu bar, PAC export for the SOCKS proxy | ✅ | ❌ | ❌ |
 | AI Copilot on the session (local model, secrets redacted before sending) | ✅ | ❌ | ❌ |
+| Command Guard and Paste Guardian ask before a destructive command or paste runs | ✅ | ❌ | ❌ |
+| Session timeline with search and asciinema export | ✅ | ❌ | ❌ |
+| Secrets printed to the terminal are masked in the timeline and exports | ✅ | ❌ | ❌ |
+| Key Health (weak, duplicate, unused, stale keys) | ✅ | ❌ | ❌ |
+| Host Radar: reachability and latency of saved hosts in the sidebar | ✅ | ❌ | ❌ |
 | Zero telemetry | ✅ | ✅ | not documented |
 
 ## Features
@@ -58,6 +63,10 @@ only this app can open.
 - Passwords and key passphrases live in the **macOS Keychain**, never in plain files.
 - Generate Ed25519, RSA 4096 or ECDSA keys; import OpenSSH, PEM and **PuTTY `.ppk`** (v2 and v3);
   copy fingerprints; **deploy a public key** to the server you are connected to.
+- **Key Health** at the top of the Keys window: RSA keys below 2048 bits, two files that hold the
+  same key, keys no saved host uses, key files older than two years, and which hosts use each key.
+- **Host Radar** (off by default, Settings → General): the sidebar shows each host's latency in
+  milliseconds or "unreachable", probed every 30 seconds with a TCP connection.
 
 ### Portable encrypted vault (`.ssvlt`)
 - Put your hosts and keys in one file on a USB drive and open it on any Mac with SShailer.
@@ -77,6 +86,19 @@ only this app can open.
 - Listeners reconnect when the connection drops; the Forwards window shows every tunnel and copies
   the rules as `ssh_config` lines or a PAC file for the SOCKS proxy.
 - A menu bar item toggles any forward without opening the window and locks the vault.
+
+### Command Guard and Paste Guardian
+- Pressing Return on a destructive command (`rm -rf /`, `mkfs`, `dd` to a disk, `git push --force`,
+  `git reset --hard`, `DROP DATABASE`, `shutdown`, a fork bomb, …) asks **"Run this command?"**
+  with the reason first. "Run Anyway" is one click; every guard has a switch in Settings → Safety.
+- A paste with several lines, control characters, hidden (zero-width or bidi) characters or a risky
+  command shows a preview first, so a web page cannot slip a hidden command into your shell.
+
+### Session timeline and Secret Masker (⇧⌘T)
+- Every command with its time and output, searchable, exportable to asciinema `.cast` (replay with
+  `asciinema play`), plain text or a Markdown runbook. The timeline lives in memory only.
+- Secrets that scroll by (`PASSWORD=…`, tokens, API keys, private key blocks) are masked in the
+  timeline and in every export; the status bar shows how many. The terminal screen is not altered.
 
 ### AI Copilot (⌥⌘A)
 - A panel beside the terminal with one click per question: **Explain** what happened, **Fix** the
@@ -123,13 +145,11 @@ scripts/release.sh          # dist/SShailer-macos-arm64.zip + dist/SHA256SUMS
 
 `swift test` runs the unit tests (needs full Xcode; with Command Line Tools only the test bundles
 are compiled by `scripts/run-tests.sh`). End-to-end self-tests that spin up a throwaway `sshd`:
-`scripts/spike-ssh.sh`, and `sshail vault|keys|keychain|forwards` from the `sshail` tool
+`scripts/spike-ssh.sh`, and `sshail vault|keys|keychain|forwards|guard|ai` from the `sshail` tool
 (`swift build -c release --product sshail`). Memory budgets use `phys_footprint`, not `ps` RSS.
 
 ## Roadmap
 
-- Paste Guard (confirm large or dangerous pastes), Session Timeline, Secret Masker, Key Health,
-  Host Radar.
 - Import from Termora, PuTTY sessions, `.ssh/config`.
 - Notarized builds (waiting on a Developer ID).
 

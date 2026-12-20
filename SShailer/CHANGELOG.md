@@ -31,6 +31,26 @@ All notable changes to SShailer are documented here. The format follows
 - `sshail ai` self-test (redaction; `SPIKE_AI_LIVE=1` adds live Ollama
   streaming over both protocols) and A1 self-test Copilot checks.
 
+### Added (Phase 8)
+
+- Command Guard: before Return runs a destructive command (`rm -rf /`, `mkfs`,
+  `dd` to a disk, `git push --force`, `git reset --hard`, `DROP DATABASE`,
+  `shutdown`, a fork bomb, …), SShailer asks "Run this command?" with the
+  reason. Every switch is in Settings → Safety.
+- Paste Guardian: a paste with several lines, control characters, hidden
+  (zero-width or bidi) characters or a risky command shows a preview first.
+- Session Timeline (`⇧⌘T`): every command with its time and output, search,
+  export to asciinema `.cast`, plain text or a Markdown runbook. In memory only.
+- Secret Masker: secrets printed to the terminal (`PASSWORD=…`, tokens, private
+  key blocks) are masked in the timeline and every export; the status bar shows
+  how many. The screen itself is never altered.
+- Key Health in the Keys window: RSA below 2048 bits, two files with the same
+  key, keys no host uses, key files older than two years, and which hosts use
+  each key.
+- Host Radar (off by default): reachability and latency of every saved host in
+  the sidebar, probed every 30 seconds over a TCP connection.
+- `sshail guard` self-test and A1 self-test checks for all of the above.
+
 ## [0.1.0] - 2026-12-19
 
 First public build. Everything is native Swift; the app is about 8 MB and sits

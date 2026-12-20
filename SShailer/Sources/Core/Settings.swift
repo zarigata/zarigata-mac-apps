@@ -70,6 +70,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var theme: String
     public var scrollbackLines: Int
     public var ai: AISettings
+    /// Command Guard: a destructive command needs a confirmation before Return is sent.
+    public var guardCommands: Bool
+    /// Paste Guardian: multi-line pastes, hidden characters and risky commands are shown first.
+    public var guardPastes: Bool
+    /// Secret Masker: secrets printed to the terminal are masked in the timeline and the Copilot.
+    public var maskSecrets: Bool
+    /// Host Radar: probes saved hosts in the background and shows their latency (off by default).
+    public var hostRadar: Bool
 
     public init(reopenTabs: Bool = true,
                 defaultUsername: String = NSUserName(),
@@ -78,7 +86,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 fontSize: Double = 12,
                 theme: String = "SShailer Dark",
                 scrollbackLines: Int = 500,
-                ai: AISettings = AISettings()) {
+                ai: AISettings = AISettings(),
+                guardCommands: Bool = true,
+                guardPastes: Bool = true,
+                maskSecrets: Bool = true,
+                hostRadar: Bool = false) {
         self.reopenTabs = reopenTabs
         self.defaultUsername = defaultUsername
         self.knownHostsPath = knownHostsPath
@@ -87,10 +99,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.theme = theme
         self.scrollbackLines = scrollbackLines
         self.ai = ai
+        self.guardCommands = guardCommands
+        self.guardPastes = guardPastes
+        self.maskSecrets = maskSecrets
+        self.hostRadar = hostRadar
     }
 
     private enum CodingKeys: String, CodingKey {
         case reopenTabs, defaultUsername, knownHostsPath, fontName, fontSize, theme, scrollbackLines, ai
+        case guardCommands, guardPastes, maskSecrets, hostRadar
     }
 
     /// Every key is optional on read, so a setting added later starts at its default.
@@ -105,6 +122,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? defaults.theme
         scrollbackLines = try c.decodeIfPresent(Int.self, forKey: .scrollbackLines) ?? defaults.scrollbackLines
         ai = try c.decodeIfPresent(AISettings.self, forKey: .ai) ?? defaults.ai
+        guardCommands = try c.decodeIfPresent(Bool.self, forKey: .guardCommands) ?? defaults.guardCommands
+        guardPastes = try c.decodeIfPresent(Bool.self, forKey: .guardPastes) ?? defaults.guardPastes
+        maskSecrets = try c.decodeIfPresent(Bool.self, forKey: .maskSecrets) ?? defaults.maskSecrets
+        hostRadar = try c.decodeIfPresent(Bool.self, forKey: .hostRadar) ?? defaults.hostRadar
     }
 }
 

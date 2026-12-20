@@ -135,6 +135,10 @@ struct StatusBarView: View {
         HStack {
             if let tab = model.selectedTab {
                 Text(stateText(tab))
+                if tab.maskedSecrets > 0 {
+                    Text("· \(tab.maskedSecrets) masked")
+                        .help("Secrets the Secret Masker kept out of the timeline and the Copilot")
+                }
                 Spacer()
                 Text(tab.host.endpoint)
             }

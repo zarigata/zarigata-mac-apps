@@ -11,6 +11,7 @@ struct MainWindowView: View {
     @State private var editingHost: HostProfile?
     @State private var showingKeys = false
     @State private var showingVaults = false
+    @State private var showingTimeline = false
     @State private var deletingHost: HostProfile?
     @State private var search = ""
     @State private var quickConnect = ""
@@ -38,6 +39,9 @@ struct MainWindowView: View {
         }
         .sheet(isPresented: $showingKeys) { KeysView() }
         .sheet(isPresented: $showingVaults) { VaultsView() }
+        .sheet(isPresented: $showingTimeline) {
+            if let tab = model.selectedTab { SessionTimelineView(tab: tab) }
+        }
         .sheet(isPresented: Binding(get: { model.showForwardsSheet }, set: { model.showForwardsSheet = $0 })) { ForwardsView() }
         .onReceive(NotificationCenter.default.publisher(for: .sshailerLockVault)) { _ in model.vaults.lock() }
         .sheet(item: model.prompts.presentation) { prompt in
@@ -141,6 +145,10 @@ struct MainWindowView: View {
                 Button { model.showCopilot.toggle() } label: { Image(systemName: "sparkles") }
                     .help("Copilot")
                     .keyboardShortcut("a", modifiers: [.command, .option])
+                Button { showingTimeline = true } label: { Image(systemName: "clock") }
+                    .help("Session timeline")
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                    .disabled(model.selectedTab == nil)
                 Button {
                     if let host = selectedHostID.flatMap({ model.hosts.host(with: $0) }) { model.connect(to: host) }
                 } label: { Image(systemName: "bolt.horizontal") }
@@ -161,13 +169,23 @@ struct MainWindowView: View {
 
 struct HostRow: View {
     let host: HostProfile
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(host.displayName)
-            Text(host.endpoint)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text(host.endpoint)
+                if let result = model.radar.results[host.id] {
+                    if result.reachable, let ms = result.latencyMS {
+                        Text("\(ms) ms").foregroundStyle(.green)
+                    } else {
+                        Text("unreachable").foregroundStyle(.red)
+                    }
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
     }

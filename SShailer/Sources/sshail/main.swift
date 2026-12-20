@@ -399,6 +399,24 @@ func keys() async {
             await conn.close()
         } catch { check("login with converted \(name)", false, "\(error)") }
     }
+    // Key Health: a key and its copy in a scratch folder, used by one saved host.
+    do {
+        let health = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sshail-health-\(getpid())")
+        try FileManager.default.createDirectory(at: health, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: health) }
+        let made = try SSHKey.generate(.ed25519, comment: "health", passphrase: nil)
+        let original = health.appendingPathComponent("id_ed25519")
+        try SSHKey.write(privateKey: made.privateKeyPEM, publicKeyLine: made.publicKeyLine, to: original)
+        try FileManager.default.copyItem(at: original, to: health.appendingPathComponent("id_copy"))
+        let keys = SSHKey.keys(in: health)
+        let host = HostProfile(name: "web", hostname: "web.example.com", port: 22, username: "alice", auth: [.keyFile(path: original.path)])
+        let findings = KeyHealth.findings(keys: keys, hosts: [host]).map(\.text)
+        let unused = KeyHealth.findings(keys: keys, hosts: []).filter { $0.text.contains("not used") }.count
+        check("key health: same key and usage", keys.count == 2 && findings.contains { $0.contains("same key") }
+              && !findings.contains { $0.contains("id_ed25519 is not used") } && unused == 2 && KeyHealth.hostsUsing(keys[0], among: [host]).count == 1,
+              findings.joined(separator: " | "))
+    } catch { check("key health", false, "\(error)") }
+
     print(ok ? "KEYS SELF-TEST PASSED" : "KEYS SELF-TEST FAILED")
     exit(ok ? 0 : 1)
 }
@@ -721,6 +739,69 @@ func ai() async {
     exit(ok ? 0 : 1)
 }
 
+/// Phase 8: the Command Guard patterns and the paste report.
+func guardCheck() {
+    var ok = true
+    func check(_ name: String, _ passed: Bool, _ detail: String = "") {
+        print("\(passed ? "✔" : "✘") \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+        if !passed { ok = false }
+    }
+    func flagged(_ line: String, _ name: String) {
+        let risk = InputGuard.commandRisk(line)
+        let passed = risk != nil
+        print("\(passed ? "✔" : "✘") \(name) — \(line)\(risk.map { ": " + $0 } ?? "")")
+        if !passed { ok = false }
+    }
+    func safe(_ line: String, _ name: String) {
+        let risk = InputGuard.commandRisk(line)
+        let passed = risk == nil
+        print("\(passed ? "✔" : "✘") \(name) — \(line)\(risk.map { " — flagged as " + $0 } ?? "")")
+        if !passed { ok = false }
+    }
+    flagged("rm -rf /", "rm of the root")
+    flagged("sudo rm -rf ~", "rm of the home directory")
+    flagged("rm -rf /* ", "rm of everything under root")
+    flagged("echo hi && rm -rf $HOME", "rm inside a chain")
+    flagged("dd if=/dev/zero of=/dev/disk2 bs=1m", "raw disk write")
+    flagged("cat image.img > /dev/rdisk3", "redirect to a raw disk")
+    flagged("shutdown -h now", "shutdown")
+    flagged("git push --force origin main", "force push")
+    flagged("git push -f", "force push, short flag")
+    flagged("git reset --hard HEAD~1", "hard reset")
+    flagged("git branch -D feature", "unmerged branch delete")
+    flagged("git clean -fd", "untracked files")
+    flagged("mysql -e \"DROP TABLE users\"", "drop table")
+    flagged("DELETE FROM sessions;", "delete without where")
+    flagged("crontab -r", "crontab removal")
+    flagged("sudo systemctl stop sshd", "stopping sshd")
+    flagged("redis-cli flushall", "redis flush")
+    safe("ls -la", "a plain listing")
+    safe("ssh -p 22 box", "a port flag")
+    safe("rm -rf ./build", "rm inside the project")
+    safe("rm -r dir/", "rm of a named directory")
+    safe("echo shutdown", "shutdown as an argument")
+    safe("git push origin main", "ordinary push")
+    safe("git push --force-with-lease", "guarded force push")
+    safe("git branch -d merged", "merged branch delete")
+    safe("DELETE FROM sessions WHERE id = 1", "delete with where")
+    safe("  # rm -rf /", "a comment")
+    safe("", "an empty line")
+    safe("systemctl status sshd", "reading a service status")
+
+    let plain = InputGuard.pasteReport("ls -la")
+    check("a one-line paste needs no review", !plain.needsReview)
+    let script = InputGuard.pasteReport("cd /tmp\nls\nrm -rf /\n")
+    check("a script paste is reviewed", script.lines == 3 && script.needsReview, "\(script.lines) lines, \(script.risks)")
+    let tricky = InputGuard.pasteReport("echo \u{202E}text\u{200B}more\u{1b}[31m")
+    check("hidden and control characters are counted", tricky.hiddenCharacters == 2 && tricky.controlCharacters == 1,
+          "\(tricky.hiddenCharacters) hidden, \(tricky.controlCharacters) control")
+    let chain = InputGuard.pasteReport("echo start; rm -rf ~ | tee log && ls")
+    check("risks inside chains are found", chain.risks.count == 1, "\(chain.risks)")
+
+    print(ok ? "GUARD SELF-TEST PASSED" : "GUARD SELF-TEST FAILED")
+    exit(ok ? 0 : 1)
+}
+
 let args = CommandLine.arguments
 if args.count > 1, args[1] == "smoke" {
     await smoke()
@@ -736,6 +817,8 @@ if args.count > 1, args[1] == "smoke" {
     await forwards()
 } else if args.count > 1, args[1] == "ai" {
     await ai()
+} else if args.count > 1, args[1] == "guard" {
+    guardCheck()
 } else {
     print("usage: sshail smoke   (env: SPIKE_PORT SPIKE_USER SPIKE_KEY SPIKE_FINGERPRINT SPIKE_DIR [SSH_AUTH_SOCK])")
     print("       sshail kdf     (Argon2id timing for the vault profiles; run the release build)")
@@ -744,5 +827,6 @@ if args.count > 1, args[1] == "smoke" {
     print("       sshail vault    (vault format self-test; env: SPIKE_VAULT_DIR)")
     print("       sshail forwards (local + SOCKS5 listeners over direct-tcpip; env: SPIKE_PORT SPIKE_USER SPIKE_KEY SPIKE_FINGERPRINT)")
     print("       sshail ai       (secret redaction; SPIKE_AI_LIVE=1 adds live Ollama streaming, SPIKE_AI_MODEL to pick one)")
+    print("       sshail guard    (command guard patterns and paste report)")
     print("libssh2 \(LibSSH2.version), \(LibSSH2.openSSLVersion)")
 }

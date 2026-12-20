@@ -93,6 +93,7 @@ let package = Package(
         ]),
         // Glue between SSHCore shell channels and SwiftTerm views (one session = one terminal tab).
         .target(name: "TerminalKit", dependencies: [
+            "Core",
             "SSHCore",
             .product(name: "SwiftTerm", package: "SwiftTerm"),
         ]),

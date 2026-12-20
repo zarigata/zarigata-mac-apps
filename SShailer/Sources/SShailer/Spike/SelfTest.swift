@@ -86,6 +86,46 @@ extension AppModel {
                          String(answer.prefix(60)) + (copilot.error.map { " error: \($0)" } ?? ""))
         }
 
+        // Phase 8: the Command Guard holds a destructive Return until confirmed, the Paste Guardian shows a
+        // multi-line paste first, the timeline and the Secret Masker see what went past, the Host Radar probes.
+        let risky = "git branch -D never_exists"
+        prompts.autoAnswer = { _ in nil }  // refuse
+        terminal.inputSender.send(data: ArraySlice(risky.utf8))
+        pressReturn()
+        try? await Task.sleep(for: .milliseconds(800))
+        let held = !screen().contains("fatal:")
+        checks.check("command guard holds a destructive command", held, held ? "Return waited" : "it ran anyway")
+        prompts.autoAnswer = { _ in [] }  // confirm
+        pressReturn()
+        let ran = await waitFor("guarded command") { screen().contains("fatal:") }
+        checks.check("command guard runs it after confirmation", ran)
+        checks.check("timeline records commands and output",
+                     tab.timeline.commands().contains { $0.text == risky } && tab.timeline.events.contains { $0.kind == .output && $0.text.contains("SPIKE_OK") })
+        terminal.inputSender.send(data: ArraySlice("echo PASSWORD=hunter2".utf8))
+        pressReturn()
+        let leaked = await waitFor("secret on screen") { screen().contains("hunter2") }
+        checks.check("secret masker keeps it out of the timeline",
+                     leaked && tab.maskedSecrets > 0 && !tab.timeline.rawText.contains("hunter2"), "\(tab.maskedSecrets) masked")
+        // clearContents first: a plain setString can leave the previous owner's content in place.
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("echo PASTE_A\necho PASTE_B", forType: .string)
+        prompts.autoAnswer = { _ in nil }
+        terminal.paste(NSPasteboard.general)
+        try? await Task.sleep(for: .milliseconds(600))
+        checks.check("paste guardian holds a multi-line paste", !screen().contains("PASTE_B"))
+        prompts.autoAnswer = { _ in [] }
+        terminal.paste(NSPasteboard.general)
+        let pasted = await waitFor("paste") { screen().contains("PASTE_B") }
+        checks.check("paste guardian pastes after confirmation", pasted)
+        pressReturn()  // a bracketed paste waits for Return before the shell runs it
+        try? await Task.sleep(for: .milliseconds(400))
+        checks.check("paste guardian passes a single line through", !InputGuard.pasteReport("ls").needsReview)
+        let live = await HostRadar.probe(profile)
+        let dead = await HostRadar.probe(HostProfile(name: "closed", hostname: "127.0.0.1", port: 1, username: user, auth: []))
+        checks.check("host radar tells an open port from a closed one",
+                     live.reachable && live.latencyMS != nil && !dead.reachable,
+                     "ssh \(live.latencyMS ?? -1) ms, port 1 \(dead.reachable ? "open" : "closed")")
+
         // The gate is phys_footprint (Activity Monitor's Memory column): `ps -o rss=` also counts shared
         // system-framework pages and the window's IOSurface backing store (docs/spike-results.md). First paint
         // warms CoreText and friends; sample each second until two samples differ by less than 1 MB.

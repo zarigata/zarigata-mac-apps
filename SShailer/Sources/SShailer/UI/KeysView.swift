@@ -20,9 +20,23 @@ struct KeysView: View {
         var id: URL { url }
     }
 
+    private var findings: [KeyHealth.Finding] {
+        KeyHealth.findings(keys: model.keys.keys, hosts: model.hosts.hosts)
+    }
+
     var body: some View {
         NavigationStack {
             List {
+                Section("Health") {
+                    ForEach(findings) { finding in
+                        Label(finding.text, systemImage: finding.warning ? "exclamationmark.triangle" : "info.circle")
+                            .foregroundStyle(finding.warning ? .orange : .secondary)
+                    }
+                    if findings.isEmpty, !model.keys.keys.isEmpty {
+                        Label("Every key looks healthy", systemImage: "checkmark.circle")
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 ForEach(model.keys.keys) { key in
                     KeyRow(key: key) { importing = ImportSource(url: key.url, isEncrypted: key.info.isEncrypted,
                                                                 destination: key.url.deletingLastPathComponent()) }
@@ -110,6 +124,8 @@ struct KeyRow: View {
         if !key.info.comment.isEmpty { parts.append(key.info.comment) }
         if key.info.isEncrypted { parts.append("encrypted") }
         if key.isPPK { parts.append("PuTTY format") }
+        let users = KeyHealth.hostsUsing(key, among: model.hosts.hosts).map(\.displayName)
+        if !users.isEmpty { parts.append("used by " + users.joined(separator: ", ")) }
         return parts.joined(separator: " · ")
     }
 

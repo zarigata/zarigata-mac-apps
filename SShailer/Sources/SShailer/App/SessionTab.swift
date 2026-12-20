@@ -20,8 +20,12 @@ final class SessionTab: Identifiable {
 
     let id: UUID
     let host: HostProfile
-    let terminal: TerminalView
+    let terminal: GuardedTerminalView
     let session = SSHTerminalSession()
+    /// Everything the session sent and received; the Session Timeline sheet reads it.
+    let timeline = SessionTimeline()
+    /// Secrets the Masker kept out of the timeline in this session.
+    private(set) var maskedSecrets = 0
     private(set) var phase = Phase.idle
     private(set) var title: String
     /// Told once the connection is up (port forwards of this host may be waiting on its prompts).
@@ -30,11 +34,12 @@ final class SessionTab: Identifiable {
     private let pool: ConnectionPool
     private let prompts: PromptCenter
     private let knownHosts: KnownHostsStore
+    private let settings: SettingsStore
     private let secrets: (password: Secret?, passphrase: Secret?)
     private var connectTask: Task<Void, Never>?
     private var lease: ConnectionPool.Key?
 
-    init(host: HostProfile, pool: ConnectionPool, prompts: PromptCenter, knownHosts: KnownHostsStore,
+    init(host: HostProfile, pool: ConnectionPool, prompts: PromptCenter, knownHosts: KnownHostsStore, settings: SettingsStore,
          font: NSFont, scrollbackLines: Int, secrets: (password: Secret?, passphrase: Secret?) = (nil, nil)) {
         id = UUID()
         self.host = host
@@ -43,10 +48,11 @@ final class SessionTab: Identifiable {
         self.pool = pool
         self.prompts = prompts
         self.knownHosts = knownHosts
+        self.settings = settings
         title = host.displayName
         var options = TerminalOptions.default
         options.scrollback = scrollbackLines
-        terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500), font: font, options: options)
+        terminal = GuardedTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500), font: font, options: options)
         terminal.terminalDelegate = session
         session.onTitleChange = { [weak self] newTitle in
             guard let self, !newTitle.isEmpty else { return }
@@ -55,7 +61,39 @@ final class SessionTab: Identifiable {
         session.onDisconnect = { [weak self] error in
             guard let self, self.phase == .connected else { return }
             self.phase = .ended(error.map(Self.describe))
+            self.timeline.disconnected(error.map(Self.describe))
         }
+        // Timeline and Secret Masker (settings are read per chunk, so a toggle applies at once).
+        session.onOutput = { [weak self] data in
+            guard let self else { return }
+            self.maskedSecrets += self.timeline.recordOutput(data, mask: self.settings.value.maskSecrets)
+        }
+        session.onInput = { [weak self] data in self?.timeline.recordInput(data, mask: self?.settings.value.maskSecrets ?? false) }
+        // Command Guard: the Return key waits for the answer.
+        session.isCommandGuardEnabled = { [weak self] in self?.settings.value.guardCommands ?? false }
+        session.confirmCommand = { [weak self] line, risk in
+            guard let self else { return true }
+            return await self.prompts.ask(title: "Run this command?", message: "\(line)\n\nThis command \(risk).",
+                                          fields: [], confirmLabel: "Run Anyway") != nil
+        }
+        // Paste Guardian: multi-line, hidden or risky pastes are shown first.
+        terminal.isPasteGuardEnabled = { [weak self] in self?.settings.value.guardPastes ?? true }
+        terminal.reviewPaste = { [weak self] text, report in
+            guard let self else { return true }
+            return await self.prompts.ask(title: "Paste \(report.lines) lines?", message: Self.pasteWarning(text, report),
+                                          fields: [], confirmLabel: "Paste") != nil
+        }
+    }
+
+    /// What the Paste Guardian says about a paste: the findings, then the first lines.
+    static func pasteWarning(_ text: String, _ report: InputGuard.PasteReport) -> String {
+        var findings: [String] = []
+        if report.lines > 1 { findings.append("\(report.lines) lines") }
+        if report.controlCharacters > 0 { findings.append("\(report.controlCharacters) control characters") }
+        if report.hiddenCharacters > 0 { findings.append("\(report.hiddenCharacters) invisible characters (zero-width or bidi)") }
+        for risk in report.risks { findings.append("a command that \(risk)") }
+        let preview = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(40).joined(separator: "\n")
+        return "The paste contains " + findings.joined(separator: ", ") + ".\n\n" + preview
     }
 
     var isConnected: Bool { phase == .connected }
@@ -115,6 +153,7 @@ final class SessionTab: Identifiable {
                 let shell = try await connection.openShell(cols: dims.cols, rows: dims.rows)
                 session.attach(shell, to: terminal)
                 phase = .connected
+                timeline.connected()
                 onConnected?()
                 return
             } catch is CancellationError {

@@ -18,6 +18,7 @@ final class AppModel {
     let knownHosts: KnownHostsStore
     let forwards: ForwardManager
     let copilot: Copilot
+    let radar = HostRadar()
     /// Lives in the model so the menu bar extra can open the sheet even when the window is closed.
     var showForwardsSheet = false
     /// The Copilot inspector column; toggled from the toolbar and ⌥⌘A.
@@ -46,6 +47,7 @@ final class AppModel {
     func refreshForwards() {
         guard testMode == nil else { return }
         forwards.apply(hosts: hosts.hosts)
+        radar.apply(hosts: hosts.hosts, enabled: settings.value.hostRadar)
     }
 
     var selectedTab: SessionTab? { tabs.first { $0.id == selectedTabID } }
@@ -102,7 +104,7 @@ final class AppModel {
     func openTab(for profile: HostProfile, secrets: (password: Secret?, passphrase: Secret?) = (nil, nil)) -> SessionTab {
         let s = settings.value
         let font = NSFont(name: s.fontName, size: s.fontSize) ?? NSFont.monospacedSystemFont(ofSize: s.fontSize, weight: .regular)
-        let tab = SessionTab(host: profile, pool: pool, prompts: prompts, knownHosts: knownHosts,
+        let tab = SessionTab(host: profile, pool: pool, prompts: prompts, knownHosts: knownHosts, settings: settings,
                              font: font, scrollbackLines: s.scrollbackLines, secrets: secrets)
         TerminalTheme.named(s.theme).apply(to: tab.terminal)
         tab.onConnected = { [weak self] in self?.refreshForwards() }
