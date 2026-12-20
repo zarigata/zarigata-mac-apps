@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SShailer — Native SSH &amp; SFTP Client for Mac | PuTTY &amp; Termora Alternative for macOS</title>
-<meta name="description" content="SShailer is a free, native SSH client for macOS with SFTP, port forwarding, saved passwords and keys in the Keychain, and a USB-portable encrypted vault. 8 MB, Swift, Apple Silicon, macOS 15+. A PuTTY and Termora alternative.">
+<meta name="description" content="SShailer is a free, native SSH client for macOS with SFTP, port forwarding, saved passwords and keys in the Keychain, and a USB-portable encrypted vault. 9 MB, Swift, Apple Silicon, macOS 15+. A PuTTY and Termora alternative.">
 <meta name="keywords" content="ssh client mac, ssh client for macos, sftp client mac, mac ssh terminal, putty for mac alternative, termora alternative, ssh port forwarding mac, socks5 proxy mac, sftp browser, ssh key manager mac, ppk on mac, ssh vault usb, native ssh client apple silicon">
 <meta name="author" content="zarigata">
 <meta name="robots" content="index, follow, max-image-preview:large">
@@ -13,12 +13,12 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SShailer">
 <meta property="og:title" content="SShailer — Native SSH &amp; SFTP Client for Mac">
-<meta property="og:description" content="Free, native SSH client for macOS. Terminal, SFTP, port forwarding, Keychain-secured passwords and keys, USB-portable encrypted vault. 8 MB, Apple Silicon.">
+<meta property="og:description" content="Free, native SSH client for macOS. Terminal, SFTP, port forwarding, Keychain-secured passwords and keys, USB-portable encrypted vault. 9 MB, Apple Silicon.">
 <meta property="og:url" content="https://zarigata.github.io/zarigata-mac-apps/sshailer/">
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="SShailer — Native SSH &amp; SFTP Client for Mac">
-<meta name="twitter:description" content="Free, native SSH client for macOS with SFTP, port forwarding and a portable encrypted vault. 8 MB. Apple Silicon.">
+<meta name="twitter:description" content="Free, native SSH client for macOS with SFTP, port forwarding and a portable encrypted vault. 9 MB. Apple Silicon.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0f14'/%3E%3Cpath d='M14 20l12 12-12 12' fill='none' stroke='%232dd4bf' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M32 44h18' fill='none' stroke='%23818cf8' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
 <script type="application/ld+json">
 {
@@ -46,7 +46,7 @@
     "Passwords and key passphrases in the macOS Keychain",
     "PuTTY .ppk, OpenSSH and PEM key import",
     "Portable encrypted .ssvlt vault for USB drives with 24-word phrase unlock",
-    "8 MB download, 40-75 MB memory, zero telemetry"
+    "9 MB download, 40-75 MB memory, zero telemetry"
   ]
 }
 </script>
@@ -157,7 +157,7 @@
       <div class="eyebrow">Free · Native Swift · Open source (MIT)</div>
       <h1>The <span class="grad">SSH client</span> your Mac deserves.</h1>
       <p style="font-size:19px;max-width:560px">SShailer is a native SSH and SFTP client for macOS: terminal tabs, a file browser, port
-        forwarding, saved passwords and keys in the Keychain, and a USB-portable encrypted vault. One 8 MB app. No Java, no Electron, no telemetry.</p>
+        forwarding, saved passwords and keys in the Keychain, and a USB-portable encrypted vault. One 9 MB app. No Java, no Electron, no telemetry.</p>
       <div class="cta">
         <button class="btn primary" id="gate-btn" type="button">🔒 Follow @zarigata to download</button>
         <a class="btn primary hidden" id="dl-btn" href="https://github.com/zarigata/zarigata-mac-apps/releases/latest/download/SShailer-macos-arm64.zip" rel="noopener">⬇ Download for Mac</a>
@@ -167,7 +167,7 @@
         download appears here. It is the honor system, and it keeps the project findable. <a href="#" id="gate-skip">Already following? Unlock</a></p>
       <p class="gate hidden" id="gate-done">Thanks for the follow. <b>SShailer-macos-arm64.zip</b> — verify it with <code>shasum -a 256</code> against
         the <code>SHA256SUMS</code> file on the release page.</p>
-      <p class="meta">macOS 15+ · Apple Silicon · 8 MB · ~40–75 MB RAM · v0.1.0</p>
+      <p class="meta">macOS 15+ · Apple Silicon · 9 MB · ~40–75 MB RAM · v0.1.0</p>
     </div>
 
     <div class="term" aria-hidden="true">
@@ -196,7 +196,10 @@
       <div class="card"><div class="ic">🗄️</div><h3>Portable vault</h3><p>Hosts and keys in one <code>.ssvlt</code> file on a USB drive. AES-256-GCM, Argon2id password or a 24-word phrase you can memorise. Copies merge; the vault locks itself on unmount or sleep.</p></div>
       <div class="card"><div class="ic">📁</div><h3>SFTP browser</h3><p>Browse remote files in a window: navigate, upload by drag and drop, download, open, rename, chmod, delete — next to your terminal, over the same connection.</p></div>
       <div class="card"><div class="ic">↔️</div><h3>Port forwarding</h3><p>Local (<code>ssh -L</code>) and SOCKS5 dynamic (<code>ssh -D</code>) forwards per host. Listeners reconnect on their own after a drop; copy rules as <code>ssh_config</code>.</p></div>
-      <div class="card"><div class="ic">🪶</div><h3>Small and quiet</h3><p>An 8 MB download and about 40–75 MB of memory in use. No account, no cloud, no analytics: the app only opens the connections you configure.</p></div>
+      <div class="card"><div class="ic">🤖</div><h3>AI Copilot</h3><p><kbd>⌥⌘A</kbd> opens a panel on the session: explain output, suggest a fix, draft a command. It runs on a local model through Ollama, LM Studio or any OpenAI-compatible endpoint, and secrets are redacted before anything leaves the app.</p></div>
+      <div class="card"><div class="ic">🛡️</div><h3>Guard and timeline</h3><p>Multi-line pastes and destructive commands (<code>rm -rf /</code>, <code>git push --force</code>, <code>DROP DATABASE</code>…) ask before they run. Every session keeps a searchable timeline you can export as asciinema, text or a Markdown runbook.</p></div>
+      <div class="card"><div class="ic">🧭</div><h3>Import, radar, key health</h3><p>Bring in <code>~/.ssh/config</code> and PuTTY sessions in two clicks. Host Radar shows latency before you connect; Key Health flags weak, duplicate and unused keys.</p></div>
+      <div class="card"><div class="ic">🪶</div><h3>Small and quiet</h3><p>An 9 MB download and about 40–75 MB of memory in use. No account, no cloud, no analytics: the app only opens the connections you configure.</p></div>
     </div>
   </div>
 </section>
@@ -212,13 +215,17 @@
         <thead><tr><th>Capability</th><th>SShailer</th><th>PuTTY on Mac</th><th>Termora</th></tr></thead>
         <tbody>
           <tr><td>Native macOS app (SwiftUI, AppKit)</td><td class="y">Yes</td><td class="n">No — X11 app via XQuartz</td><td class="n">No — Java UI</td></tr>
-          <tr><td>Download size, no runtime to install</td><td class="y">8 MB</td><td class="p">~5 MB + XQuartz</td><td class="p">Installer with runtime</td></tr>
+          <tr><td>Download size, no runtime to install</td><td class="y">9 MB</td><td class="p">~5 MB + XQuartz</td><td class="p">Installer with runtime</td></tr>
           <tr><td>SFTP file browser built in</td><td class="y">Yes</td><td class="n">Command-line tools only</td><td class="y">Yes</td></tr>
           <tr><td>Passwords and passphrases saved</td><td class="y">macOS Keychain</td><td class="y">Yes</td><td class="y">Yes</td></tr>
           <tr><td>OpenSSH, PEM and PuTTY <code>.ppk</code> keys</td><td class="y">All three</td><td class="p"><code>.ppk</code> only</td><td class="y">Yes</td></tr>
           <tr><td>Portable encrypted vault for USB drives</td><td class="y">Yes (<code>.ssvlt</code>)</td><td class="n">No</td><td class="n">No</td></tr>
           <tr><td>Unlock a vault with a 24-word phrase</td><td class="y">Yes</td><td class="n">No</td><td class="n">No</td></tr>
-          <tr><td>Local and SOCKS5 forwards, auto-reconnect</td><td class="y">Yes</td><td class="p">Forwards, no reconnect</td><td class="y">Yes</td></tr>
+          <tr><td>Local, remote and SOCKS5 forwards, auto-reconnect</td><td class="y">Yes</td><td class="p">Forwards, no reconnect</td><td class="y">Yes</td></tr>
+          <tr><td>AI Copilot on the session, local model, secrets redacted</td><td class="y">Yes</td><td class="n">No</td><td class="n">No</td></tr>
+          <tr><td>Paste Guardian and Command Guard</td><td class="y">Yes</td><td class="n">No</td><td class="n">No</td></tr>
+          <tr><td>Session timeline with asciinema export</td><td class="y">Yes</td><td class="n">No</td><td class="n">No</td></tr>
+          <tr><td>Import <code>~/.ssh/config</code> and PuTTY sessions</td><td class="y">Both</td><td class="p">Own sessions only</td><td class="p">Own format only</td></tr>
           <tr><td>Zero telemetry</td><td class="y">Yes</td><td class="y">Yes</td><td class="p">Not documented</td></tr>
         </tbody>
       </table>
@@ -258,7 +265,7 @@
   <div class="wrap">
     <div class="eyebrow">Get started</div>
     <h2>Small download. Big upgrade.</h2>
-    <p class="muted">8 MB. Native. Yours.</p>
+    <p class="muted">9 MB. Native. Yours.</p>
     <div class="cta">
       <button class="btn primary" id="gate-btn2" type="button">🔒 Follow @zarigata to download</button>
       <a class="btn primary hidden" id="dl-btn2" href="https://github.com/zarigata/zarigata-mac-apps/releases/latest/download/SShailer-macos-arm64.zip" rel="noopener">⬇ Download SShailer for Mac</a>

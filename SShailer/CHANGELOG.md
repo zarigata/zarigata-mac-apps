@@ -59,6 +59,24 @@ All notable changes to SShailer are documented here. The format follows
 - Hosts that are already saved with the same host, port and user are left alone.
 - `sshail import` self-test for both parsers.
 
+### Added (Phase 10)
+
+- App icon, drawn by `scripts/make-icon.swift` (a squircle tile with the `>_`
+  prompt) and packed into every build; the website and READMEs show it too.
+- First launch shows a welcome with the three ways in: Quick Connect (`⌘N`),
+  a saved host (`⇧⌘N`, which now exists) and Settings → Import.
+- Settings → General → Updates: the version and a "Check for updates" button
+  that asks GitHub Releases. Nothing runs in the background; the app connects
+  only when you click.
+- VoiceOver labels on every toolbar button.
+- `SSHAILER_SIGNING_IDENTITY` in `scripts/build-app.sh` selects a Developer ID
+  certificate for release builds (ad-hoc stays the default).
+
+### Fixed
+
+- The redactor missed secrets in names such as `db_password=` (the unit test
+  that caught it was failing in CI).
+
 ## [0.1.0] - 2026-12-19
 
 First public build. Everything is native Swift; the app is about 8 MB and sits

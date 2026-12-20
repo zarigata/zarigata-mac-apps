@@ -22,7 +22,7 @@ An SSH client, a two-way folder sync for your NAS, and a skull that keeps your M
 
 | | App | What it does | Size | Needs |
 | --- | --- | --- | --- | --- |
-| `>_` | **[SShailer](SShailer/)** | SSH terminal, SFTP browser, port forwarding and a portable encrypted vault. A native PuTTY and Termora alternative | 8 MB | macOS 15, Apple Silicon |
+| <img src="docs/assets/sshailer-icon.png" width="20" alt=""> | **[SShailer](SShailer/)** | SSH terminal, SFTP browser, port forwarding and a portable encrypted vault. A native PuTTY and Termora alternative | 9 MB | macOS 15, Apple Silicon |
 | <img src="docs/assets/syncfoldr-icon.png" width="20" alt=""> | **[SyncFoldr](SyncFoldr/)** | Two-way folder sync between your Mac and a NAS (SMB), an SFTP host or an external disk, with conflict copies and verified transfers | 3 MB | macOS 14 |
 | <img src="docs/assets/crazy-1.svg" width="28" alt=""> | **[Coca](Coca/)** | A menu-bar skull that keeps your Mac and display awake with `caffeinate` | under 1 MB | macOS 14 |
 

@@ -19,7 +19,7 @@ enum HostSecrets {
     @discardableResult
     static func set(_ secret: Secret, kind: Kind, host: HostProfile) -> Bool {
         do {
-            try Keychain.set(secret, service: service, account: account(kind, host))
+            _ = try Keychain.set(secret, service: service, account: account(kind, host))
             return true
         } catch {
             return false

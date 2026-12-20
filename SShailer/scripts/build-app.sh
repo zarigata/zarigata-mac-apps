@@ -3,6 +3,9 @@
 # size ≤ 12 MB, links system libraries only, launches from Finder (LaunchServices) and paints its window.
 # Usage: scripts/build-app.sh [output-dir]   (default: .build/app)
 # Env:   SSHAILER_VERSION (CFBundleShortVersionString, default 0.1.0), SSHAILER_BUILD (CFBundleVersion, default 1)
+#        SSHAILER_SIGNING_IDENTITY (default "-": ad-hoc). With a Developer ID Application certificate:
+#          export SSHAILER_SIGNING_IDENTITY="Developer ID Application: <Name> (<TEAM>)"
+#          xcrun notarytool submit --wait --keychain-profile <profile> <zip>; xcrun stapler staple SShailer.app
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="${1:-.build/app}"
@@ -14,8 +17,9 @@ swift build -c release --product SShailer || swift build -c release --product SS
 APP="$OUT/SShailer.app"
 BIN="$APP/Contents/MacOS/SShailer"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/SShailer "$BIN"
+swift scripts/make-icon.swift "$APP/Contents/Resources/App.icns"
 # Xcode's release default (Strip Style "Non-global Symbols"): keeps global names for crash reports,
 # removes local symbols. 12.5 MB → 7.9 MB, which leaves room for SFTP, the Copilot panel and the rest.
 strip -x "$BIN"
@@ -26,6 +30,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleExecutable</key><string>SShailer</string>
   <key>CFBundleIdentifier</key><string>com.sshailer.sshailer</string>
+  <key>CFBundleIconFile</key><string>App</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>SShailer</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -35,7 +40,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 EOF
-codesign --force --sign - --options runtime "$APP"
+codesign --force --sign "${SSHAILER_SIGNING_IDENTITY:--}" --options runtime "$APP"
 codesign --verify --strict "$APP" && echo "✔ codesign --verify --strict"
 
 fail=0

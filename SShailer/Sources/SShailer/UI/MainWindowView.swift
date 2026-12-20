@@ -137,22 +137,31 @@ struct MainWindowView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { editingHost = HostProfile() } label: { Image(systemName: "plus") }
                     .help("Add host")
+                    .accessibilityLabel("Add host")
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button { showingKeys = true } label: { Image(systemName: "key") }
+                    .help("Keys")
+                    .accessibilityLabel("Keys")
                 Button { showingVaults = true } label: { Image(systemName: "lock") }
                     .help("Vaults")
+                    .accessibilityLabel("Vaults")
                 Button { model.showForwardsSheet = true } label: { Image(systemName: "arrow.triangle.branch") }
                     .help("Port forwards")
+                    .accessibilityLabel("Port forwards")
                 Button { model.showCopilot.toggle() } label: { Image(systemName: "sparkles") }
                     .help("Copilot")
+                    .accessibilityLabel(model.showCopilot ? "Hide Copilot" : "Show Copilot")
                     .keyboardShortcut("a", modifiers: [.command, .option])
                 Button { showingTimeline = true } label: { Image(systemName: "clock") }
                     .help("Session timeline")
+                    .accessibilityLabel("Session timeline")
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .disabled(model.selectedTab == nil)
                 Button {
                     if let host = selectedHostID.flatMap({ model.hosts.host(with: $0) }) { model.connect(to: host) }
                 } label: { Image(systemName: "bolt.horizontal") }
                 .help("Connect")
+                .accessibilityLabel("Connect")
                 .disabled(selectedHostID == nil)
             }
         }

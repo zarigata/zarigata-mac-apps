@@ -24,6 +24,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Radar opens a TCP connection to every saved host every 30 seconds.")
                 }
+                UpdateSection()
             }
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "gearshape") }
@@ -47,6 +48,6 @@ struct SettingsView: View {
             ImportSettingsTab()
                 .tabItem { Label("Import", systemImage: "tray.and.arrow.down") }
         }
-        .frame(width: 520, height: 460)
+        .frame(width: 520, height: 540)
     }
 }

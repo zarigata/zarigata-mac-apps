@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="../docs/assets/sshailer-icon.png" width="128" alt="">
+
 # SShailer
 
 **A free, native SSH client for Mac.** Terminal, SFTP, port forwarding, saved passwords and keys, and a
@@ -18,7 +20,7 @@ USB-portable encrypted vault — in one small Swift app. A PuTTY and Termora alt
 ---
 
 SShailer is an SSH and SFTP client written in Swift with SwiftUI and AppKit — not a web app, not a
-Java app, not an Electron shell. The download is one 8 MB `.app` that uses about 40–75 MB of memory
+Java app, not an Electron shell. The download is one 9 MB `.app` that uses about 40–75 MB of memory
 while you work. It speaks SSH through libssh2 1.11 and OpenSSL 3.6, keeps secrets in the macOS
 Keychain, and can carry your hosts and keys on a USB stick inside an encrypted `.ssvlt` vault that
 only this app can open.
@@ -31,7 +33,7 @@ only this app can open.
 | | SShailer | PuTTY on Mac | Termora |
 |---|---|---|---|
 | Native macOS app (SwiftUI, AppKit) | ✅ | ❌ Windows app through XQuartz | ❌ Java UI |
-| One small download, no runtime to install | ✅ 8 MB | ~5 MB + XQuartz (~100 MB) | Installer with bundled runtime |
+| One small download, no runtime to install | ✅ 9 MB | ~5 MB + XQuartz (~100 MB) | Installer with bundled runtime |
 | SFTP file browser built in | ✅ | ❌ separate command-line tools | ✅ |
 | Saved passwords and passphrases | ✅ macOS Keychain | ✅ | ✅ |
 | PuTTY `.ppk`, OpenSSH and PEM keys | ✅ | `.ppk` only | ✅ |
@@ -118,8 +120,9 @@ only this app can open.
   one line at the cursor; you press Return yourself.
 
 ### Small and quiet
-- About 8 MB on disk, 40–75 MB of memory in use.
+- About 9 MB on disk, 40–75 MB of memory in use.
 - No account, no cloud, no analytics. The app only opens the connections you configure.
+  "Check for updates" in Settings asks GitHub Releases only when you click it.
 
 ## Download and install
 

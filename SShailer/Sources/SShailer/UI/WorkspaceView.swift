@@ -9,8 +9,14 @@ struct WorkspaceView: View {
 
     var body: some View {
         if model.tabs.isEmpty {
-            ContentUnavailableView("No open sessions", systemImage: "terminal",
-                                   description: Text("Pick a host in the sidebar or type Quick Connect."))
+            if model.hosts.hosts.isEmpty && model.vaultHosts.isEmpty {
+                // First launch: say where to start instead of showing an empty desk.
+                ContentUnavailableView("Welcome to SShailer", systemImage: "terminal",
+                                       description: Text("Type user@host:port in Quick Connect (⌘N), add a saved host (⇧⌘N), or bring your ~/.ssh/config and PuTTY sessions in from Settings → Import."))
+            } else {
+                ContentUnavailableView("No open sessions", systemImage: "terminal",
+                                       description: Text("Pick a host in the sidebar or type Quick Connect."))
+            }
         } else {
             VStack(spacing: 0) {
                 TabStripView()

@@ -333,7 +333,7 @@ public enum Redactor {
         // Tokens with known shapes: AWS, GitHub, Slack, OpenAI-style, Google, JWTs.
         ("\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b|\\bgh[pousr]_[A-Za-z0-9]{20,}|\\bxox[baprs]-[A-Za-z0-9-]{10,}|\\bsk-[A-Za-z0-9]{20,}|\\bAIza[0-9A-Za-z_-]{35}\\b|\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{5,}\\b", "[redacted]"),
         // `PASSWORD=xyz`, `export TOKEN="xyz"`, `password: xyz`.
-        ("(?i)\\b(password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)(\\s*[=:]\\s*)(\"[^\"]*\"|'[^']*'|\\S+)", "$1$2[redacted]"),
+        ("(?i)(?<![A-Za-z0-9])(password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)(\\s*[=:]\\s*)(\"[^\"]*\"|'[^']*'|\\S+)", "$1$2[redacted]"),
         // `sshpass -p xyz`, `--password xyz`, `mysql -pxyz`.
         ("(?i)(\\s--?(?:password|passwd|passphrase|token)\\s+)(\"[^\"]*\"|'[^']*'|\\S+)", "$1[redacted]"),
         // `mysql -pxyz`, `sshpass -p xyz`; a bare number stays (`ssh -p 22` is a port).

@@ -700,9 +700,9 @@ func ai() async {
         print("\(passed ? "✔" : "✘") \(name)\(detail.isEmpty ? "" : " — \(detail)")")
         if !passed { ok = false }
     }
-    let secrets = Redactor.redact("export TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123\nsshpass -p hunter2 ssh box\nAWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCY")
-    check("secrets are redacted", secrets.count >= 3 && !secrets.text.contains("hunter2") && !secrets.text.contains("ghp_")
-          && !secrets.text.contains("wJalr"), "\(secrets.count) items")
+    let secrets = Redactor.redact("export TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123\nsshpass -p hunter2 ssh box\nAWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCY\ndb_password='p w d'")
+    check("secrets are redacted", secrets.count >= 4 && !secrets.text.contains("hunter2") && !secrets.text.contains("ghp_")
+          && !secrets.text.contains("wJalr") && !secrets.text.contains("p w d"), "\(secrets.count) items")
     let plain = Redactor.redact("$ ls -la\ntotal 32\ndrwxr-xr-x 12 zari staff 384 Dec 20 10:00 .\nPermission denied (publickey)")
     check("plain terminal output is untouched", plain.count == 0, plain.text)
 

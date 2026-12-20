@@ -125,6 +125,11 @@ extension AppModel {
         checks.check("host radar tells an open port from a closed one",
                      live.reachable && live.latencyMS != nil && !dead.reachable,
                      "ssh \(live.latencyMS ?? -1) ms, port 1 \(dead.reachable ? "open" : "closed")")
+        checks.check("update checker compares date versions",
+                     UpdateChecker.isNewer("2026.12.21", than: "2026.12.20")
+                        && UpdateChecker.isNewer("2027.1.1", than: "2026.12.20")
+                        && !UpdateChecker.isNewer("2026.12.20", than: "2026.12.20")
+                        && !UpdateChecker.isNewer("2026.9.1", than: "2026.10.1"))
 
         // The gate is phys_footprint (Activity Monitor's Memory column): `ps -o rss=` also counts shared
         // system-framework pages and the window's IOSurface backing store (docs/spike-results.md). First paint
