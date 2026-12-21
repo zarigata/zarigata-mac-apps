@@ -12,6 +12,20 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
 
     private let stateQueue = DispatchQueue(label: "com.syncfoldr.localbackend.state")
     private var _connected = false
+    /// Folders known to exist. Each mkdir check is a network round trip on a NAS mount.
+    private var knownDirectories: Set<String> = []
+
+    private func ensureParent(of url: URL) throws {
+        let dir = url.deletingLastPathComponent().path
+        if stateQueue.sync(execute: { knownDirectories.contains(dir) }) { return }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        stateQueue.sync { _ = knownDirectories.insert(dir) }
+    }
+
+    /// Anything removed or moved may have been a cached folder.
+    private func forgetDirectories() {
+        stateQueue.sync { knownDirectories.removeAll() }
+    }
 
     public init(root: URL) {
         self.root = root.standardizedFileURL
@@ -86,40 +100,34 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
         let destFinal = try url(for: relativePath)
         let partialRel = partialPath(for: relativePath)
         let partialURL = try url(for: partialRel)
-        try FSUtility.ensureParentDirectory(forFileAt: partialURL)
+        try ensureParent(of: partialURL)
 
         let sourceHandle = try FileHandle(forReadingFrom: localURL)
         defer { try? sourceHandle.close() }
 
-        let destSizeBefore = FSUtility.regularFileSize(atPath: partialURL.path) ?? 0
-        let startOffset: Int64
-        let truncate: Bool
-        if resumeOffset > 0 && destSizeBefore > 0 {
-            // Resume; never trust bytes beyond resumeOffset.
-            startOffset = min(resumeOffset, destSizeBefore)
-            truncate = destSizeBefore != startOffset
-        } else {
-            startOffset = 0
-            truncate = true
+        // One open per file: every extra exists/create/reopen/truncate is a round trip on a NAS.
+        var startOffset: Int64 = 0
+        if resumeOffset > 0, let existing = FSUtility.regularFileSize(atPath: partialURL.path), existing > 0 {
+            startOffset = min(resumeOffset, existing)  // never trust bytes beyond resumeOffset
         }
-
-        let fm = FileManager.default
-        if truncate && fm.fileExists(atPath: partialURL.path) {
-            try fm.removeItem(at: partialURL)
+        let flags = startOffset > 0 ? O_WRONLY : (O_WRONLY | O_CREAT | O_TRUNC)
+        var fd = open(partialURL.path, flags, 0o644)
+        if fd < 0, errno == ENOENT {
+            // The folder vanished since it was cached (deleted on the NAS): make it again.
+            forgetDirectories()
+            try ensureParent(of: partialURL)
+            fd = open(partialURL.path, flags, 0o644)
         }
-        if !fm.fileExists(atPath: partialURL.path) {
-            fm.createFile(atPath: partialURL.path, contents: nil)
-        }
-        let handle = try FileHandle(forWritingTo: partialURL)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
         var closed = false
         defer {
             if !closed { try? handle.close() }
         }
         if startOffset > 0 {
+            try handle.truncate(atOffset: UInt64(startOffset))
             try handle.seek(toOffset: UInt64(startOffset))
             try sourceHandle.seek(toOffset: UInt64(startOffset))
-        } else {
-            try handle.truncate(atOffset: 0)
         }
 
         var written = startOffset
@@ -133,13 +141,18 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
             written += Int64(data.count)
             progress(written)
         }
-        try FSUtility.fsyncDescriptor(handle.fileDescriptor)
+        // Source modification date on the open partial (the rename carries it to the final file),
+        // set before fsync so one flush covers data and date.
+        if let sourceModified = FSUtility.modificationDate(atPath: localURL.path) {
+            var times = [timeval](repeating: timeval(), count: 2)
+            let seconds = sourceModified.timeIntervalSince1970
+            times[0] = timeval(tv_sec: Int(seconds), tv_usec: Int32((seconds - floor(seconds)) * 1_000_000))
+            times[1] = times[0]
+            _ = futimes(fd, times)
+        }
+        try FSUtility.fsyncDescriptor(fd)
         try handle.close()
         closed = true
-        // Preserve the source's modification date on the partial so commits carry it to the final file.
-        if let sourceModified = FSUtility.modificationDate(atPath: localURL.path) {
-            FSUtility.setModificationDate(sourceModified, atPath: partialURL.path)
-        }
         _ = destFinal
     }
 
@@ -221,13 +234,12 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
         guard isConnected() else { throw BackendError.notConnected }
         let partialURL = try url(for: partialPath(for: relativePath))
         let finalURL = try url(for: relativePath)
-        guard FileManager.default.fileExists(atPath: partialURL.path) else {
-            throw BackendError.missingPartial(relativePath)
-        }
-        try FSUtility.fsyncFile(path: partialURL.path)
-        try FSUtility.ensureParentDirectory(forFileAt: finalURL)
+        // No second fsync: upload() flushed the partial before closing it.
+        try ensureParent(of: finalURL)
         do {
             try FSUtility.atomicRename(from: partialURL.path, to: finalURL.path)
+        } catch let error as POSIXError where error.code == .ENOENT {
+            throw BackendError.missingPartial(relativePath)
         } catch {
             // Fall back to FileManager replacement for cross-device or unusual cases.
             if FileManager.default.fileExists(atPath: finalURL.path) {
@@ -245,6 +257,7 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
         guard FileManager.default.fileExists(atPath: fromURL.path) else {
             throw BackendError.missingFile(from)
         }
+        forgetDirectories()
         try FSUtility.ensureParentDirectory(forFileAt: toURL)
         if FileManager.default.fileExists(atPath: toURL.path) {
             try FileManager.default.removeItem(at: toURL)
@@ -261,6 +274,7 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
         guard isConnected() else { throw BackendError.notConnected }
         let fileURL = try url(for: relativePath)
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        forgetDirectories()
         try FileManager.default.removeItem(at: fileURL)
     }
 
@@ -276,6 +290,7 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
         guard !relativePath.isEmpty else { return }
         let dir = try url(for: relativePath)
         guard FileManager.default.fileExists(atPath: dir.path) else { return }
+        forgetDirectories()
         try FileManager.default.removeItem(at: dir)
     }
 }

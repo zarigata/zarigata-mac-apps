@@ -47,4 +47,40 @@ struct ScanReliabilityTests {
         #expect(SMBBackend.addUser(path) == 0)
         _ = SMBBackend.removeUser(path)
     }
+
+    @Test func findsTheUsersOwnMountOfTheSameShare() {
+        let output = """
+        /dev/disk3s1 on / (apfs, local, journaled)
+        //guest:@192.168.1.14/DRIVE1 on /Volumes/DRIVE1 (smbfs, nodev, nosuid, mounted by me)
+        //admin@nas.local/Team%20Files on /Volumes/Team Files (smbfs, nodev, nosuid, mounted by me)
+        """
+        #expect(SMBBackend.existingMount(host: "192.168.1.14", share: "drive1", mountOutput: output) == "/Volumes/DRIVE1")
+        #expect(SMBBackend.existingMount(host: "nas.local", share: "Team Files", mountOutput: output) == "/Volumes/Team Files")
+        #expect(SMBBackend.existingMount(host: "192.168.1.14", share: "DRIVE2", mountOutput: output) == nil)
+    }
+
+    @Test func volumeSystemFoldersAreNeverSynced() {
+        let matcher = ExcludeMatcher(patterns: [])
+        #expect(matcher.isExcluded(relativePath: ".fseventsd/0000000001"))
+        #expect(matcher.isExcludedComponent(".Spotlight-V100"))
+        #expect(!matcher.isExcluded(relativePath: "projects/fseventsd.txt"))
+    }
+
+    @Test func watcherDropsEventsThatOnlyTouchIgnoredPaths() async throws {
+        // A missing folder: no real FSEvents stream starts, so only the events sent here count.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("absent-\(UUID().uuidString)")
+        let fired = CounterBox()
+        let watcher = FolderWatcher(path: root, debounceSeconds: 0.05, fallbackScanSeconds: 0) { fired.increment() }
+        watcher.shouldIgnore = { $0.contains("/node_modules/") }
+        watcher.start()
+        defer { watcher.stop() }
+
+        watcher.handleEvent(paths: [root.path + "/web/node_modules/a.js"])
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(fired.value == 0)
+
+        watcher.handleEvent(paths: [root.path + "/web/node_modules/a.js", root.path + "/web/app.js"])
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(fired.value == 1)
+    }
 }

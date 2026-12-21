@@ -95,13 +95,20 @@ public struct ExcludeMatcher: Sendable, Equatable {
         self.patterns = patterns.filter { !$0.isEmpty }
     }
 
-    /// Always-excluded artifacts: partial files, AppleDouble files and profiler probes.
+    /// Folders macOS keeps on every volume. `.fseventsd` changes all the time: syncing it would
+    /// copy noise and, with a watcher, trigger syncs forever.
+    static let volumeSystemFolders: Set<Substring> = [
+        ".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems", ".DocumentRevisions-V100"
+    ]
+
+    /// Always-excluded artifacts: partial files, AppleDouble files, profiler probes, volume system folders.
     public static func isAlwaysExcluded(relativePath: String) -> Bool {
         if relativePath.hasSuffix(".syncfoldr-part") { return true }
         for component in relativePath.split(separator: "/") {
             if component.hasPrefix("._") { return true }
             if component == ".syncfoldr-probe" { return true }
             if component == Trash.destinationFolderName { return true }
+            if volumeSystemFolders.contains(component) { return true }
         }
         return false
     }
@@ -127,6 +134,7 @@ public struct ExcludeMatcher: Sendable, Equatable {
 
     public func isExcludedComponent(_ name: String) -> Bool {
         if name.hasPrefix("._") || name == ".syncfoldr-probe" || name == Trash.destinationFolderName { return true }
+        if Self.volumeSystemFolders.contains(Substring(name)) { return true }
         if name.hasSuffix(".syncfoldr-part") { return true }
         for pattern in patterns where !pattern.contains("/") {
             if fnmatch(pattern, name, 0) == 0 { return true }

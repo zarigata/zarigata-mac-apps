@@ -35,6 +35,7 @@ struct MenuBarStatusIcon: View {
 /// Menu bar panel: overall status, per-job controls, open and quit.
 struct MenuBarContentView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -75,10 +76,10 @@ struct MenuBarContentView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 MenuBarAction(title: "Open SyncFoldr", symbol: "macwindow") {
-                    model.openMainWindow()
+                    model.openMainWindow(openWindow)
                 }
                 MenuBarAction(title: "Add sync job", symbol: "plus") {
-                    model.openMainWindow()
+                    model.openMainWindow(openWindow)
                     model.requestAddJob()
                 }
                 MenuBarAction(title: "Quit SyncFoldr", symbol: "power") {

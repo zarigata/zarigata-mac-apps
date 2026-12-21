@@ -386,13 +386,17 @@ final class AppModel: ObservableObject {
 
     // MARK: - Window helpers
 
-    func openMainWindow() {
+    /// Fronts the main window, or opens a new one: SwiftUI discards a closed window,
+    /// so only `openWindow` can bring it back.
+    func openMainWindow(_ openWindow: OpenWindowAction) {
         NSApp.activate(ignoringOtherApps: true)
-        if let window = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
+        if let window = NSApp.windows.first(where: {
+            $0.canBecomeMain && !($0 is NSPanel) && ($0.isVisible || $0.isMiniaturized)
+        }) {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
         } else {
-            NSApp.sendAction(#selector(NSWindow.makeKeyAndOrderFront(_:)), to: nil, from: nil)
+            openWindow(id: "main")
         }
     }
 

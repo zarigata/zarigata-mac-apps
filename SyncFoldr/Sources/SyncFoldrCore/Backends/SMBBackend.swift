@@ -43,6 +43,13 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
         AppPaths.mountPoint(for: config, in: baseDirectory)
     }
 
+    /// Where the share is reachable: our private mount, or the user's own mount (Finder) when
+    /// macOS refuses to mount the same share twice. We never unmount the user's.
+    public var activeMountPoint: URL {
+        stateQueue.sync { borrowedMount } ?? mountPoint
+    }
+    private var borrowedMount: URL?
+
     public init(config: SMBConfig, baseDirectory: URL = AppPaths.defaultBaseDirectory) {
         self.config = config
         self.baseDirectory = baseDirectory
@@ -104,7 +111,13 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
                 )
                 if result.status != 0 && !SMBBackend.mountedNow(mountURL) {  // a parallel connect may have won
                     let stderr = SMBBackend.redact(result.stderrText, secret: password)
-                    throw BackendError.smbMountFailed(stderr.trimmingCharacters(in: .whitespacesAndNewlines))
+                    if stderr.contains("File exists"),
+                       let output = ProcessRunner.runSyncTimed(executable: "/sbin/mount", arguments: [], timeout: 5)?.stdoutText,
+                       let existing = SMBBackend.existingMount(host: config.host, share: config.share, mountOutput: output) {
+                        stateQueue.sync { borrowedMount = URL(fileURLWithPath: existing) }
+                    } else {
+                        throw BackendError.smbMountFailed(stderr.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
                 }
             } catch let error as BackendError {
                 throw error
@@ -114,6 +127,7 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
             }
         }
 
+        let mountURL = activeMountPoint
         var rootURL = mountURL
         let sub = config.subpath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         if !sub.isEmpty {
@@ -151,6 +165,7 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
             let value = registered
             registered = false
             localBackend = nil
+            borrowedMount = nil
             return value
         }
         guard wasRegistered, SMBBackend.removeUser(mountPoint.path) else { return }
@@ -258,6 +273,21 @@ public final class SMBBackend: SyncBackend, CancellableTransferBackend, BackendM
             return false
         }
         return parseIsMounted(mountOutput: output, mountPoint: mountPoint.path)
+    }
+
+    /// The mount point of `//…@host/share` in `mount` output, e.g. Finder's /Volumes/DRIVE2.
+    static func existingMount(host: String, share: String, mountOutput: String) -> String? {
+        for line in mountOutput.split(separator: "\n") {
+            guard line.contains("(smbfs"), let on = line.range(of: " on "),
+                  let paren = line.range(of: " (", range: on.upperBound..<line.endIndex) else { continue }
+            let source = line[..<on.lowerBound].lowercased()
+            let wanted = "@\(host)/\(share)".lowercased()
+            let encoded = "@\(host)/\(share.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? share)".lowercased()
+            if source.hasSuffix(wanted) || source.hasSuffix(encoded) {
+                return String(line[on.upperBound..<paren.lowerBound])
+            }
+        }
+        return nil
     }
 
     static func parseIsMounted(mountOutput: String, mountPoint: String) -> Bool {

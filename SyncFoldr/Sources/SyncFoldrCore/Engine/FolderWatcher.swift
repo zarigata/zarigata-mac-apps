@@ -9,6 +9,11 @@ public final class FolderWatcher {
     public let debounceSeconds: Double
     public let fallbackScanSeconds: Double
     public var onChange: (@Sendable () -> Void)?
+    /// Runs for the fallback timer instead of onChange when set.
+    public var onFallback: (@Sendable () -> Void)?
+    /// Returns true for a changed absolute path that should not trigger a sync (excluded folders,
+    /// `.fseventsd`). An event batch where every path is ignored is dropped.
+    public var shouldIgnore: (@Sendable (String) -> Bool)?
 
     private let queue = DispatchQueue(label: "com.syncfoldr.folderwatcher", qos: .utility)
     private var stream: FSEventStreamRef?
@@ -74,11 +79,15 @@ public final class FolderWatcher {
             copyDescription: nil
         )
         let paths = [pathString] as CFArray
-        let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer)
-        let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
+        let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer |
+                           kFSEventStreamCreateFlagUseCFTypes)
+        let callback: FSEventStreamCallback = { _, info, count, eventPaths, eventFlags, _ in
             guard let info else { return }
             let watcher = Unmanaged<FolderWatcher>.fromOpaque(info).takeUnretainedValue()
-            watcher.handleEvent()
+            let paths = (Unmanaged<CFArray>.fromOpaque(eventPaths).takeUnretainedValue() as? [String]) ?? []
+            // Lost events: anything may have changed.
+            let rescan = (0..<count).contains { eventFlags[$0] & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 }
+            watcher.handleEvent(paths: rescan ? [] : paths)
         }
         guard let newStream = FSEventStreamCreate(
             kCFAllocatorDefault,
@@ -103,14 +112,20 @@ public final class FolderWatcher {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + fallbackScanSeconds, repeating: fallbackScanSeconds)
         timer.setEventHandler { [weak self] in
-            self?.fireChange()
+            guard let self else { return }
+            if let onFallback = self.onFallback {
+                DispatchQueue.global(qos: .utility).async { onFallback() }
+            } else {
+                self.fireChange()
+            }
         }
         timer.resume()
         fallbackTimer = timer
     }
 
-    /// Called on `queue` when FSEvents reports a change.
-    func handleEvent() {
+    /// Called on `queue` when FSEvents reports a change. Empty `paths` means "unknown: sync".
+    func handleEvent(paths: [String] = []) {
+        if !paths.isEmpty, let shouldIgnore, paths.allSatisfy(shouldIgnore) { return }
         queue.async { [weak self] in
             guard let self, self.started else { return }
             self.scheduleDebouncedLocked()

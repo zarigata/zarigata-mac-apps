@@ -273,7 +273,7 @@ struct SyncCoordinatorTests {
     @Test func cancelStopsCleanlyAndRerunCompletes() async throws {
         let f = CoordinatorFixture()
         defer { f.cleanup() }
-        let payload = Data(repeating: 0x42, count: 2 * 1024 * 1024)
+        let payload = Data(repeating: 0x42, count: 16 * 1024 * 1024)
         for i in 0..<6 {
             try TestUtils.writeData(payload, to: f.src("big\(i).bin"))
         }
@@ -288,12 +288,10 @@ struct SyncCoordinatorTests {
         // Wait until the transfer is underway, then cancel.
         var waited = 0.0
         while waited < 10.0 {
-            try await Task.sleep(nanoseconds: 20_000_000)
-            waited += 0.02
-            if f.coordinator.progressByJob[job.id]?.phase == .transferring,
-               (f.coordinator.progressByJob[job.id]?.completedFiles ?? 0) >= 1 {
-                break
-            }
+            try await Task.sleep(nanoseconds: 5_000_000)
+            waited += 0.005
+            // Any point mid-transfer works; waiting for a finished file races fast disks.
+            if f.coordinator.progressByJob[job.id]?.phase == .transferring { break }
         }
         f.coordinator.cancel(jobID: job.id)
         await runTask.value

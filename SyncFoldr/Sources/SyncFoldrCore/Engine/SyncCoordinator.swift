@@ -19,6 +19,8 @@ public final class SyncCoordinator: ObservableObject {
     public let store: JobStore
 
     private var activeRuns: [UUID: RunHandle] = [:]
+    /// When the last run of each job ended and how long it took; paces fallback rescans.
+    private var lastRunByJob: [UUID: (end: Date, duration: TimeInterval)] = [:]
     private var watchers: [UUID: FolderWatcher] = [:]
 
     private static let logLimit = 2000
@@ -164,9 +166,11 @@ public final class SyncCoordinator: ObservableObject {
                                         message: dryRun ? "Planning…" : "Scanning…")
         progressByJob[job.id] = progress
 
+        let startedAt = Date()
         defer {
             activeRuns.removeValue(forKey: job.id)
             scanCountByJob[job.id] = nil
+            lastRunByJob[job.id] = (Date(), Date().timeIntervalSince(startedAt))
         }
 
         do {
@@ -896,10 +900,27 @@ public final class SyncCoordinator: ObservableObject {
                                     fallbackScanSeconds: job.options.fallbackScanSeconds)
         let jobID = job.id
         let capturedJob = job
+        let rootPath = sourceURL.path
+        let matcher = ExcludeMatcher(patterns: job.options.excludedPatterns)
+        watcher.shouldIgnore = { path in
+            guard path.hasPrefix(rootPath + "/") else { return false }
+            return matcher.isExcluded(relativePath: String(path.dropFirst(rootPath.count + 1)))
+        }
         watcher.onChange = { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard !self.isRunning(jobID: jobID) else { return }
+                await self.run(job: capturedJob)
+            }
+        }
+        let fallback = job.options.fallbackScanSeconds
+        watcher.onFallback = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isRunning(jobID: jobID) else { return }
+                // A safety rescan waits at least as long as the last run took, so a slow NAS
+                // is not walked end to end without pause.
+                if let last = self.lastRunByJob[jobID],
+                   Date().timeIntervalSince(last.end) < max(fallback, last.duration) { return }
                 await self.run(job: capturedJob)
             }
         }

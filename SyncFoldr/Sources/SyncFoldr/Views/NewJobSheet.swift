@@ -44,6 +44,10 @@ struct NewJobSheet: View {
     @StateObject private var nearby = NearbyBrowser()
     @State private var smbShares: [String] = []
     @State private var isBrowsingShare = false
+    @State private var isLoadingShares = false
+    /// Result of the last Connect: nil before any, else a short status or error.
+    @State private var shareStatus: String?
+    @State private var shareStatusIsError = false
 
     @State private var validationMessage: String?
     @State private var saveError: String?
@@ -311,26 +315,12 @@ struct NewJobSheet: View {
                     }
                 }
             case .smb:
-                FormRow(label: "Host") {
+                // Order follows the server: where, who you are, then what it lets you see.
+                FormRow(label: "Server") {
                     field("nas.local or 192.168.1.20", text: $smbHost)
                 }
-                FormRow(label: "Share") {
-                    HStack(spacing: 8) {
-                        field("Share name", text: $smbShare)
-                        if !smbShares.isEmpty {
-                            Menu("Shares") {
-                                ForEach(smbShares, id: \.self) { share in
-                                    Button(share) { smbShare = share }
-                                }
-                            }
-                            .menuStyle(.borderlessButton)
-                            .tint(Theme.textSecondary)
-                            .fixedSize()
-                        }
-                    }
-                }
                 FormRow(label: "Username") {
-                    field("SMB username", text: $smbUsername)
+                    field("Leave empty to connect as guest", text: $smbUsername)
                 }
                 FormRow(label: "Password") {
                     SecureField("Stored in your Keychain", text: $smbPassword)
@@ -340,10 +330,32 @@ struct NewJobSheet: View {
                         .padding(.horizontal, 10)
                         .frame(height: 32)
                         .background(fieldBackground)
+                        .onSubmit { loadShares() }
                 }
-                FormRow(label: "Subpath") {
+                FormRow(label: "") {
+                    HStack(spacing: 10) {
+                        Button(isLoadingShares ? "Connecting" : "Connect") { loadShares() }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .disabled(isLoadingShares || smbHost.trimmingCharacters(in: .whitespaces).isEmpty)
+                            .help("Log in and list the shares this server offers")
+                        if let shareStatus {
+                            Text(shareStatus)
+                                .font(Theme.ui(12))
+                                .foregroundStyle(shareStatusIsError ? Theme.danger : Theme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                FormRow(label: "Share", alignment: smbShares.isEmpty ? .center : .top) {
+                    if smbShares.isEmpty {
+                        field("Share name, or Connect to list them", text: $smbShare)
+                    } else {
+                        shareList
+                    }
+                }
+                FormRow(label: "Folder") {
                     HStack(spacing: 8) {
-                        field("Optional folder inside the share", text: $smbSubpath)
+                        field("Whole share, or a folder inside it", text: $smbSubpath)
                         Button(isBrowsingShare ? "Opening" : "Browse") { browseShare() }
                             .buttonStyle(SecondaryButtonStyle())
                             .disabled(isBrowsingShare || smbHost.isEmpty || smbShare.isEmpty)
@@ -442,14 +454,7 @@ struct NewJobSheet: View {
         case .smb:
             kind = .smb
             smbHost = place.address
-            if smbUsername.isEmpty { smbUsername = "guest" }
-            smbShares = []
-            Task {
-                let shares = await SMBShares.list(host: place.address)
-                guard smbHost == place.address else { return }
-                smbShares = shares
-                if smbShare.isEmpty, shares.count == 1 { smbShare = shares[0] }
-            }
+            loadShares()
         case .sftp:
             kind = .sftp
             sftpHost = place.address
@@ -457,6 +462,72 @@ struct NewJobSheet: View {
             kind = .local
             localPath = PathPicker.chooseFolder(title: "Choose a folder on \(place.name)", prompt: "Choose",
                                                 initialDirectory: place.address) ?? place.address
+        }
+    }
+
+    /// Picking a share opens its folders right away: the next thing anyone does.
+    private var shareList: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(smbShares, id: \.self) { share in
+                Button {
+                    smbShare = share
+                    smbSubpath = ""
+                    browseShare()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "externaldrive.connected.to.line.below")
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(width: 18)
+                        Text(share)
+                            .font(Theme.ui(13))
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if smbShare == share {
+                            Text("selected")
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.textMuted)
+                        }
+                    }
+                }
+                .buttonStyle(NearbyRowStyle(isSelected: smbShare == share))
+            }
+        }
+        .frame(maxWidth: 520, alignment: .leading)
+    }
+
+    /// Logs in with the typed username and password (guest when both are empty; the saved
+    /// Keychain password when editing) and lists the shares.
+    private func loadShares() {
+        let host = smbHost.trimmingCharacters(in: .whitespaces)
+        guard !host.isEmpty else { return }
+        let user = smbUsername.trimmingCharacters(in: .whitespaces)
+        var password = smbPassword
+        if password.isEmpty, !user.isEmpty, !smbShare.isEmpty {
+            let account = Keychain.smbAccount(SMBConfig(host: host, share: smbShare, username: user))
+            password = (try? Keychain.password(service: Keychain.smbService, account: account)) ?? ""
+        }
+        isLoadingShares = true
+        shareStatus = nil
+        Task {
+            defer { isLoadingShares = false }
+            do {
+                let shares = try await SMBShares.list(host: host, username: user, password: password)
+                guard smbHost.trimmingCharacters(in: .whitespaces) == host else { return }
+                smbShares = shares
+                shareStatusIsError = shares.isEmpty
+                shareStatus = shares.isEmpty ? "Connected, but this login sees no shares."
+                    : "Connected. Pick a share to choose a folder in it."
+            } catch {
+                guard smbHost.trimmingCharacters(in: .whitespaces) == host else { return }
+                smbShares = []
+                shareStatusIsError = true
+                let asGuest = password.isEmpty && (user.isEmpty || user.lowercased() == "guest")
+                shareStatus = (error as? SMBShares.Failure) == .loginRejected && asGuest
+                    ? "This server needs a login. Enter a username and password, then Connect."
+                    : error.localizedDescription
+            }
         }
     }
 
@@ -478,7 +549,7 @@ struct NewJobSheet: View {
                 saveError = "Could not open \(config.share) on \(config.host): \(error.localizedDescription)"
                 return
             }
-            let root = backend.mountPoint.standardizedFileURL.path
+            let root = backend.activeMountPoint.standardizedFileURL.path
             let start = smbSubpath.isEmpty ? root : root + "/" + smbSubpath
             if let picked = PathPicker.chooseFolder(title: "Choose a folder in \(config.share)", prompt: "Choose",
                                                     initialDirectory: start) {
@@ -583,6 +654,9 @@ struct NewJobSheet: View {
         }
     }
 
+    /// Dependency and build output folders, recreated by their tools. `.git` is not here: it is history.
+    static let rebuildable = ["node_modules", ".venv", "venv", "__pycache__", ".build", ".next", "DerivedData"]
+
     private var excludesSection: some View {
         FormGroup(title: "Excludes") {
             FormRow(label: "Patterns", alignment: .top) {
@@ -595,9 +669,20 @@ struct NewJobSheet: View {
                         .padding(.vertical, 6)
                         .frame(minHeight: 76, maxHeight: 104)
                         .background(fieldBackground)
-                    Text("Separate with commas or new lines. Use * and ? wildcards.")
-                        .font(Theme.ui(11))
-                        .foregroundStyle(Theme.textMuted)
+                    HStack(spacing: 10) {
+                        Text("Separate with commas or new lines. Use * and ? wildcards.")
+                            .font(Theme.ui(11))
+                            .foregroundStyle(Theme.textMuted)
+                        Spacer(minLength: 8)
+                        Button("Add rebuildable folders") {
+                            let current = parsePatterns(excludes)
+                            let missing = Self.rebuildable.filter { !current.contains($0) }
+                            excludes = (current + missing).joined(separator: ", ")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .help("Skip dependency and build folders that can be recreated: " +
+                              Self.rebuildable.joined(separator: ", ") + ". Small files are slow on a NAS.")
+                    }
                 }
             }
         }
@@ -712,7 +797,7 @@ struct NewJobSheet: View {
             while subpath.hasSuffix("/") { subpath.removeLast() }
             destination = Destination(
                 kind: .smb,
-                smb: SMBConfig(host: host, share: share, username: user, subpath: subpath)
+                smb: SMBConfig(host: host, share: share, username: user.isEmpty ? "guest" : user, subpath: subpath)
             )
         case .sftp:
             let host = sftpHost.trimmingCharacters(in: .whitespacesAndNewlines)

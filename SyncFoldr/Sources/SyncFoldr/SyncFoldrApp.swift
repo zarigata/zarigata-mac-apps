@@ -22,14 +22,14 @@ struct SyncFoldrApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Add job") {
-                    model.openMainWindow()
+                    model.openMainWindow(openWindow)
                     model.requestAddJob()
                 }
                 .keyboardShortcut("n", modifiers: .command)
             }
             CommandGroup(after: .newItem) {
                 Button("Sync now") {
-                    model.openMainWindow()
+                    model.openMainWindow(openWindow)
                     model.syncNowSelected()
                 }
                 .keyboardShortcut("s", modifiers: [.command, .shift])

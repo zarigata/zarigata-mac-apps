@@ -30,7 +30,7 @@ struct NASIntegrationTests {
         try await remote.connect()
         let names = try await remote.listTree().filter { !$0.isDirectory }.map(\.relativePath).sorted()
         #expect(names == ["a.txt", "big/blob.bin"])
-        let remoteRoot = remote.mountPoint.appendingPathComponent(sub)
+        let remoteRoot = remote.activeMountPoint.appendingPathComponent(sub)
         try TestUtils.write("from nas", to: remoteRoot.appendingPathComponent("b.txt"))
         await remote.disconnect()
 
