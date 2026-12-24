@@ -8,9 +8,9 @@ struct JobDetailView: View {
 
     @State private var entrance = false
     @State private var confirmingDelete = false
+    @State private var showsDetails = false
 
     private var phase: SyncPhase { model.phase(for: job.id) }
-    private var progress: TransferProgress? { model.progress(for: job.id) }
     private var running: Bool { model.isRunning(job.id) }
 
     var body: some View {
@@ -25,10 +25,28 @@ struct JobDetailView: View {
                     .padding(.horizontal, 28)
 
                 VStack(alignment: .leading, spacing: 16) {
-                    OverviewSection(job: job)
-                    PlanPreviewView(job: job)
-                    ConflictsView(job: job)
+                    BackupStatusView(job: job)
+                    if !job.options.missingRebuildableFolders.isEmpty {
+                        SkipRebuildableView(job: job)
+                    }
+                    if !model.conflicts(for: job.id).isEmpty {
+                        ConflictsView(job: job)
+                    }
+                    if !running {
+                        PlanPreviewView(job: job)
+                    }
                     ActivityLogView(job: job)
+                    DisclosureGroup(isExpanded: $showsDetails) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            LinkMeterView(job: job)
+                            JobFactsView(job: job)
+                        }
+                        .padding(.top, 12)
+                    } label: {
+                        Text("Speed and settings")
+                            .font(Theme.ui(13, .medium))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
                 }
                 .padding(.horizontal, 28)
                 .padding(.top, 20)
@@ -61,14 +79,11 @@ struct JobDetailView: View {
             .padding(.top, 2)
 
             VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(job.name)
-                        .font(Theme.ui(19, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    StatusLine(phase: phase, job: job)
-                }
+                Text(job.name)
+                    .font(Theme.ui(19, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 HStack(spacing: 8) {
                     Text(job.sourcePath)
                         .font(Theme.mono(11))
@@ -103,8 +118,8 @@ struct JobDetailView: View {
                     .frame(width: 16, height: 16)
             }
             .buttonStyle(IconButtonStyle(size: 30))
-            .help("Edit job")
-            .accessibilityLabel("Edit job")
+            .help("Edit backup")
+            .accessibilityLabel("Edit backup")
 
             Button(role: .destructive) {
                 confirmingDelete = true
@@ -113,19 +128,19 @@ struct JobDetailView: View {
                     .frame(width: 16, height: 16)
             }
             .buttonStyle(IconButtonStyle(size: 30))
-            .help("Delete job")
-            .accessibilityLabel("Delete job")
+            .help("Remove backup job")
+            .accessibilityLabel("Remove backup job")
             .confirmationDialog(
-                "Delete \(job.name)?",
+                "Remove \(job.name)?",
                 isPresented: $confirmingDelete,
                 titleVisibility: .visible
             ) {
-                Button("Delete job", role: .destructive) {
+                Button("Remove job", role: .destructive) {
                     model.deleteJob(job.id)
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Removes the job and its watch. Folders and synced files stay untouched.")
+                Text("The backup stops. Your files, the copies and old versions all stay where they are.")
             }
 
             if running && phase != .paused {
@@ -147,61 +162,26 @@ struct JobDetailView: View {
                 .buttonStyle(SecondaryButtonStyle())
             }
 
-            Button {
-                model.syncNow(job)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 12, weight: .medium))
-                    Text("Sync now")
+            if !running {
+                Button("Check every file") {
+                    model.syncNow(job, fullCheck: true)
                 }
+                .buttonStyle(SecondaryButtonStyle())
+                .help("Compares every file on the destination, then copies what is missing. Slow on a NAS; runs by itself once a week.")
+
+                Button {
+                    model.syncNow(job)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("Back up now")
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .help("Copy new and changed files to the destination")
             }
-            .buttonStyle(PrimaryButtonStyle())
-            .disabled(running)
-            .help("Run a two-way sync for this job")
         }
-    }
-}
-
-/// Status text with a small dot, quiet by default and brass while active.
-struct StatusLine: View {
-    @EnvironmentObject private var model: AppModel
-    let phase: SyncPhase
-    let job: SyncJob
-
-    var body: some View {
-        HStack(spacing: 6) {
-            if phase.isInFlight && phase != .paused {
-                PulsingDot(color: Theme.brass)
-            } else {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 6, height: 6)
-            }
-            Text(label)
-                .font(Theme.mono(11, .medium))
-                .foregroundStyle(phase.isInFlight ? Theme.textSecondary : Theme.textMuted)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var label: String {
-        if phase == .idle {
-            return job.isEnabled ? "Idle" : "Idle · disabled"
-        }
-        if phase == .scanning, let count = model.scanCount(job.id) {
-            return "Scanning · \(count.formatted()) items"
-        }
-        return phase.uiTitle
-    }
-
-    private var dotColor: Color {
-        switch phase {
-        case .completed: return Theme.success
-        case .failed: return Theme.danger
-        case .paused: return Theme.warning
-        case .idle: return Theme.textMuted.opacity(job.isEnabled ? 0.7 : 0.35)
-        default: return Theme.brass
-        }
+        .fixedSize()  // the paths truncate, never the buttons
     }
 }

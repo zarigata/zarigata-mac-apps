@@ -32,7 +32,8 @@ public struct DiskSpace: Codable, Hashable, Sendable {
 // MARK: - Plan
 
 public enum SyncActionKind: String, Codable, Sendable {
-    case copyToDestination, copyToSource, deleteOnDestination, deleteOnSource, conflict
+    // No delete case on purpose: this is a backup, it never removes a file from either side.
+    case copyToDestination, copyToSource, conflict
 }
 
 public struct SyncAction: Codable, Hashable, Sendable, Identifiable {
@@ -55,12 +56,15 @@ public struct SyncPlan: Codable, Sendable, Hashable {
     public var actions: [SyncAction]
     public var totalBytes: Int64
     public var warning: String?
+    /// Counted once here: views redraw several times a second and a plan can hold 100k+ actions.
+    public let counts: [SyncActionKind: Int]
 
     public init(jobID: UUID, actions: [SyncAction], totalBytes: Int64 = 0, warning: String? = nil) {
         self.jobID = jobID
         self.actions = actions
         self.totalBytes = totalBytes
         self.warning = warning
+        self.counts = actions.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
     }
 }
 
@@ -89,7 +93,8 @@ public struct ConflictInfo: Codable, Hashable, Sendable, Identifiable {
 // MARK: - Progress
 
 public enum SyncPhase: String, Codable, Sendable {
-    case idle, scanning, planning, transferring, verifying, paused, completed, failed
+    /// `waiting`: the destination went away; the run reconnects and carries on by itself.
+    case idle, scanning, planning, transferring, verifying, waiting, paused, completed, failed
 }
 
 public struct TransferProgress: Codable, Hashable, Sendable {
@@ -103,6 +108,27 @@ public struct TransferProgress: Codable, Hashable, Sendable {
     public var currentFile: String?
     public var message: String?
     public var error: String?
+    /// When copying began, for the time estimate.
+    public var transferStartedAt: Date?
+
+    /// 0...1. Averages files and bytes: a slow NAS is limited by file count, a big video by bytes.
+    public var fraction: Double {
+        guard totalFiles > 0 else { return 0 }
+        let files = Double(completedFiles) / Double(totalFiles)
+        let bytes = totalBytes > 0 ? Double(transferredBytes) / Double(totalBytes) : files
+        return min(1, max(0, (files + bytes) / 2))
+    }
+
+    /// Seconds left at this run's average pace, by whichever of files or bytes is further behind.
+    public func secondsLeft(now: Date = Date()) -> TimeInterval? {
+        guard let transferStartedAt, completedFiles > 0 else { return nil }
+        let elapsed = now.timeIntervalSince(transferStartedAt)
+        guard elapsed > 5 else { return nil }
+        let byFiles = elapsed / Double(completedFiles) * Double(max(0, totalFiles - completedFiles))
+        let byBytes = transferredBytes > 0
+            ? elapsed / Double(transferredBytes) * Double(max(0, totalBytes - transferredBytes)) : 0
+        return max(byFiles, byBytes)
+    }
 
     public init(jobID: UUID, phase: SyncPhase = .idle, completedFiles: Int = 0, totalFiles: Int = 0,
                 transferredBytes: Int64 = 0, totalBytes: Int64 = 0, bytesPerSecond: Double = 0,

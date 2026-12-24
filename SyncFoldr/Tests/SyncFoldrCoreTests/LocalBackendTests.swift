@@ -304,7 +304,7 @@ struct LocalBackendTests {
         let control = RunControl()
         let worker = TransferWorker(backend: flaky, sourceRoot: f.sourceDir, control: control,
                                     verifyChecksums: true, maxRetries: 2)
-        let outcome = try await worker.upload(relativePath: "verified.bin")
+        let outcome = try await worker.upload(relativePath: "verified.bin", archiveTo: "_SyncFoldr Versions/v")
         #expect(outcome.sha256 == FileHasher.sha256Hex(data))
         #expect(flaky.hashCalls == 2, "Expected one mismatch then success")
         #expect(try Data(contentsOf: f.destDir.appendingPathComponent("verified.bin")) == data)
@@ -319,7 +319,7 @@ struct LocalBackendTests {
         let worker = TransferWorker(backend: alwaysBroken, sourceRoot: f.sourceDir, control: RunControl(),
                                     verifyChecksums: true, maxRetries: 2)
         do {
-            _ = try await worker.upload(relativePath: "bad.bin")
+            _ = try await worker.upload(relativePath: "bad.bin", archiveTo: "_SyncFoldr Versions/b")
             Issue.record("Expected checksum failure")
         } catch is TransferVerificationError {
             // Expected.

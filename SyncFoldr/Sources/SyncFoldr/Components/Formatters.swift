@@ -88,6 +88,14 @@ enum Fmt {
         return stamp(date)
     }
 
+    /// Rounded on purpose: the pace of a slow NAS varies too much for minutes on a day-long run.
+    static func timeLeft(_ seconds: TimeInterval) -> String {
+        if seconds < 60 { return "less than a minute" }
+        if seconds < 3600 { return "about \(Int((seconds / 60).rounded(.up))) min" }
+        if seconds < 48 * 3600 { return "about \(Int((seconds / 3600).rounded())) h" }
+        return "about \(Int((seconds / 86400).rounded())) days"
+    }
+
     static func editableSeconds(_ value: Double) -> String {
         if value == value.rounded() { return String(format: "%.0f", value) }
         var text = String(format: "%.2f", value)

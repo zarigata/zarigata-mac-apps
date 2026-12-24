@@ -10,7 +10,7 @@ struct SyncPlannerTests {
     private func plan(source: [FileEntry],
                       destination: [FileEntry],
                       manifest: SyncManifest? = nil,
-                      options: JobOptions = JobOptions(),
+                      options: JobOptions = JobOptions(pullDestinationEdits: true),
                       sourceHashes: [String: String] = [:],
                       destinationHashes: [String: String] = [:]) -> SyncPlan {
         SyncPlanner.plan(jobID: jobID, source: source, destination: destination,
@@ -131,24 +131,32 @@ struct SyncPlannerTests {
         #expect(p.actions.isEmpty)
     }
 
-    @Test func deletionOnDestinationProducesDeleteOnSource() {
-        let src = TestUtils.entry("gone.txt", size: 10, modified: baseTime)
+    /// The one rule that matters most: whatever is missing, wherever, nothing gets removed.
+    @Test(arguments: [nil, true]) func missingFilesAreNeverDeleted(pull: Bool?) {
+        let entry = TestUtils.entry("a.txt", size: 10, modified: baseTime)
         var manifest = SyncManifest(jobID: jobID)
-        manifest.source["gone.txt"] = TestUtils.manifestEntry("gone.txt", size: 10, modified: baseTime)
-        manifest.destination["gone.txt"] = TestUtils.manifestEntry("gone.txt", size: 10, modified: baseTime)
-        let p = plan(source: [src], destination: [], manifest: manifest)
-        #expect(p.actions.count == 1)
-        #expect(p.actions[0].kind == .deleteOnSource)
+        manifest.source["a.txt"] = TestUtils.manifestEntry("a.txt", size: 10, modified: baseTime)
+        manifest.destination["a.txt"] = manifest.source["a.txt"]
+        let options = JobOptions(pullDestinationEdits: pull)
+        #expect(plan(source: [], destination: [entry], manifest: manifest, options: options).actions.isEmpty)
+        let restored = plan(source: [entry], destination: [], manifest: manifest, options: options)
+        #expect(restored.actions.map(\.kind) == [.copyToDestination])
     }
 
-    @Test func deletionOnSourceProducesDeleteOnDestination() {
-        let dst = TestUtils.entry("gone.txt", size: 10, modified: baseTime)
+    @Test func backupOnlyEverCopiesToTheDestination() {
         var manifest = SyncManifest(jobID: jobID)
-        manifest.source["gone.txt"] = TestUtils.manifestEntry("gone.txt", size: 10, modified: baseTime)
-        manifest.destination["gone.txt"] = TestUtils.manifestEntry("gone.txt", size: 10, modified: baseTime)
-        let p = plan(source: [], destination: [dst], manifest: manifest)
-        #expect(p.actions.count == 1)
-        #expect(p.actions[0].kind == .deleteOnDestination)
+        for name in ["editedThere", "both"] {
+            manifest.source[name] = TestUtils.manifestEntry(name, size: 10, modified: baseTime)
+            manifest.destination[name] = manifest.source[name]
+        }
+        let later = baseTime.addingTimeInterval(60)
+        let p = plan(source: [TestUtils.entry("editedThere", size: 10, modified: baseTime),
+                              TestUtils.entry("both", size: 11, modified: later)],
+                     destination: [TestUtils.entry("editedThere", size: 12, modified: later),
+                                   TestUtils.entry("both", size: 13, modified: later),
+                                   TestUtils.entry("newThere", size: 1, modified: later)],
+                     manifest: manifest, options: JobOptions())
+        #expect(p.actions.map(\.id) == ["copyToDestination:both"])
     }
 
     @Test func sourceChangedAfterDestinationDeletionRecreatesOnDestination() {
@@ -244,12 +252,12 @@ struct SyncPlannerTests {
         #expect(action(p, "srcChanged")?.kind == .copyToDestination)
         #expect(action(p, "dstChanged")?.kind == .copyToSource)
         #expect(action(p, "bothChanged")?.kind == .conflict)
-        #expect(action(p, "deletedDst")?.kind == .deleteOnDestination)
-        #expect(action(p, "deletedSrc")?.kind == .deleteOnSource)
+        #expect(action(p, "deletedDst") == nil)
+        #expect(action(p, "deletedSrc")?.kind == .copyToDestination)
         #expect(action(p, "newSrc")?.kind == .copyToDestination)
         #expect(action(p, "newDst")?.kind == .copyToSource)
-        #expect(p.actions.count == 7)
-        let expectedBytes: Int64 = 11 + 15 + 13 + 5 + 6
+        #expect(p.actions.count == 6)
+        let expectedBytes: Int64 = 11 + 15 + 13 + 5 + 6 + 10
         #expect(p.totalBytes == expectedBytes)
     }
 }

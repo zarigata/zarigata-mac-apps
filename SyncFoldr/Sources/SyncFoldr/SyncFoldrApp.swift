@@ -21,14 +21,14 @@ struct SyncFoldrApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Add job") {
+                Button("Add backup") {
                     model.openMainWindow(openWindow)
                     model.requestAddJob()
                 }
                 .keyboardShortcut("n", modifiers: .command)
             }
             CommandGroup(after: .newItem) {
-                Button("Sync now") {
+                Button("Back up now") {
                     model.openMainWindow(openWindow)
                     model.syncNowSelected()
                 }

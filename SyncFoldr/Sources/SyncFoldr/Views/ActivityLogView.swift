@@ -6,7 +6,8 @@ struct ActivityLogView: View {
     @EnvironmentObject private var model: AppModel
     let job: SyncJob
 
-    private var entries: [LogEntry] { model.logs(for: job.id) }
+    /// Newest first, and only what fits a glance: every row is laid out on each update.
+    private var entries: [LogEntry] { model.logs(for: job.id).suffix(100).reversed() }
 
     var body: some View {
         SectionBox(padding: 20) {
@@ -25,7 +26,7 @@ struct ActivityLogView: View {
                 }
 
                 if entries.isEmpty {
-                    Text("Transfer and conflict events appear here as jobs run.")
+                    Text("Backup events appear here as jobs run.")
                         .font(Theme.ui(13))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.vertical, 6)

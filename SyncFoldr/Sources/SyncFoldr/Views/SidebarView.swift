@@ -54,10 +54,10 @@ struct SidebarView: View {
     private var jobsArea: some View {
         if model.jobs.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("No sync jobs yet")
+                Text("No backups yet")
                     .font(Theme.ui(13, .medium))
                     .foregroundStyle(Theme.textSecondary)
-                Text("Add a folder pair to begin.")
+                Text("Add a folder to protect.")
                     .font(Theme.ui(12))
                     .foregroundStyle(Theme.textMuted)
             }
@@ -77,7 +77,7 @@ struct SidebarView: View {
                             onResume: { model.resume(job.id) }
                         )
                         .contextMenu {
-                            Button("Sync now") { model.syncNow(job) }
+                            Button("Back up now") { model.syncNow(job) }
                                 .disabled(model.isRunning(job.id))
                             if model.phase(for: job.id) == .paused {
                                 Button("Resume") { model.resume(job.id) }
@@ -90,8 +90,8 @@ struct SidebarView: View {
                                 model.toggleContinuous(for: job)
                             }
                             Divider()
-                            Button("Edit job") { model.openEditor(for: job) }
-                            Button("Delete job", role: .destructive) { model.deleteJob(job.id) }
+                            Button("Edit backup") { model.openEditor(for: job) }
+                            Button("Remove backup job", role: .destructive) { model.deleteJob(job.id) }
                         }
                     }
                 }
@@ -109,7 +109,7 @@ struct SidebarView: View {
             HStack(spacing: 8) {
                 Image(systemName: "plus")
                     .font(.system(size: 12, weight: .medium))
-                Text("Add job")
+                Text("Add backup")
                 Spacer(minLength: 0)
             }
         }
@@ -196,8 +196,8 @@ struct SidebarRow: View {
                     )
             }
             .buttonStyle(.plain)
-            .help(isRunning ? "Pause" : (phase == .paused ? "Resume" : "Sync now"))
-            .accessibilityLabel(isRunning ? "Pause" : (phase == .paused ? "Resume" : "Sync now"))
+            .help(isRunning ? "Pause" : (phase == .paused ? "Resume" : "Back up now"))
+            .accessibilityLabel(isRunning ? "Pause" : (phase == .paused ? "Resume" : "Back up now"))
         } else {
             statusDot
         }

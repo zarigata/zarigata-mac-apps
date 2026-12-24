@@ -32,17 +32,14 @@ extension SyncActionKind {
         switch self {
         case .copyToDestination: return "arrow.right"
         case .copyToSource: return "arrow.left"
-        case .deleteOnDestination, .deleteOnSource: return "trash"
         case .conflict: return "arrow.left.arrow.right"
         }
     }
 
-    func uiTitle(keepDeletedVersions: Bool) -> String {
+    var uiTitle: String {
         switch self {
         case .copyToDestination: return "Copy to destination"
         case .copyToSource: return "Copy to this Mac"
-        case .deleteOnDestination: return keepDeletedVersions ? "Trash on destination" : "Delete on destination"
-        case .deleteOnSource: return keepDeletedVersions ? "Trash on this Mac" : "Delete on this Mac"
         case .conflict: return "Conflict"
         }
     }
@@ -51,8 +48,6 @@ extension SyncActionKind {
         switch self {
         case .copyToDestination: return "To destination"
         case .copyToSource: return "To this Mac"
-        case .deleteOnDestination: return "Trash on destination"
-        case .deleteOnSource: return "Trash on this Mac"
         case .conflict: return "Conflicts"
         }
     }
@@ -64,17 +59,18 @@ extension SyncPhase {
         case .idle: return "Idle"
         case .scanning: return "Scanning"
         case .planning: return "Planning"
-        case .transferring: return "Transferring"
+        case .transferring: return "Backing up"
         case .verifying: return "Verifying"
+        case .waiting: return "Waiting for destination"
         case .paused: return "Paused"
-        case .completed: return "Completed"
-        case .failed: return "Failed"
+        case .completed: return "Backed up"
+        case .failed: return "Needs attention"
         }
     }
 
     var isInFlight: Bool {
         switch self {
-        case .scanning, .planning, .transferring, .verifying: return true
+        case .scanning, .planning, .transferring, .verifying, .waiting: return true
         default: return false
         }
     }
@@ -98,7 +94,7 @@ struct PlanSummary {
     let conflictCount: Int
 
     var headline: String {
-        if totalActions == 0 { return "No changes to sync" }
+        if totalActions == 0 { return "Everything is backed up" }
         let changes = totalActions == 1 ? "1 change" : "\(totalActions) changes"
         if totalBytes > 0 {
             return "\(changes) · \(Fmt.bytes(totalBytes)) to transfer"
@@ -116,11 +112,10 @@ struct PlanSummary {
     init(_ plan: SyncPlan) {
         totalActions = plan.actions.count
         totalBytes = plan.totalBytes
-        let grouped = Dictionary(grouping: plan.actions, by: \.kind)
-        let order: [SyncActionKind] = [.copyToDestination, .copyToSource, .deleteOnDestination, .deleteOnSource, .conflict]
+        let order: [SyncActionKind] = [.copyToDestination, .copyToSource, .conflict]
         counts = order.map { kind in
-            (kind: kind, label: kind.summaryLabel, count: grouped[kind]?.count ?? 0)
+            (kind: kind, label: kind.summaryLabel, count: plan.counts[kind] ?? 0)
         }
-        conflictCount = grouped[.conflict]?.count ?? 0
+        conflictCount = plan.counts[.conflict] ?? 0
     }
 }

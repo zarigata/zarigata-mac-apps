@@ -3,7 +3,7 @@ One zip per app, all Apple Silicon. Check the files against `SHA256SUMS` with `s
 | File | App | Needs |
 | --- | --- | --- |
 | `SShailer-macos-arm64.zip` | SSH, SFTP and port forwarding | macOS 15 |
-| `SyncFoldr-macos-arm64.zip` | Two-way folder sync for NAS, SMB, SFTP and disks | macOS 14 |
+| `SyncFoldr-macos-arm64.zip` | Folder backup for NAS, SMB, SFTP and disks | macOS 14 |
 | `Coca-macos-arm64.zip` | Keeps your Mac awake from the menu bar | macOS 14 |
 
 ## Install

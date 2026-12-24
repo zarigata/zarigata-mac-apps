@@ -39,7 +39,7 @@ struct ConflictsView: View {
                         }
                     }
                 }
-                Text("Policy: \(job.options.conflictPolicy.displayName). Losing versions are kept as sibling conflict copies.")
+                Text("Policy: \(job.options.conflictPolicy.displayName). The other version is always kept.")
                     .font(Theme.ui(11))
                     .foregroundStyle(Theme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)

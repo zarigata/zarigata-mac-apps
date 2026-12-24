@@ -53,16 +53,16 @@ public enum ConflictPolicy: String, Codable, CaseIterable, Sendable {
 
 public struct JobOptions: Codable, Hashable, Sendable {
     public var conflictPolicy: ConflictPolicy   // default .newestWins
-    public var keepDeletedVersions: Bool        // default true
-    public var excludedPatterns: [String]       // default [".DS_Store", "._*", ".Trash", ".Spotlight-V100"]
+    public var pullDestinationEdits: Bool?      // default nil = pure backup
+    public var excludedPatterns: [String]       // default systemNoise + rebuildableFolders
     public var continuous: Bool                 // default false
     public var debounceSeconds: Double          // default 2.0
     public var fallbackScanSeconds: Double      // default 300
     public var verifyChecksums: Bool            // default true
     public var maxConcurrency: Int?             // default nil = automatic
     public init(conflictPolicy: ConflictPolicy = .newestWins,
-                keepDeletedVersions: Bool = true,
-                excludedPatterns: [String] = [".DS_Store", "._*", ".Trash", ".Spotlight-V100"],
+                pullDestinationEdits: Bool? = nil,
+                excludedPatterns: [String] = JobOptions.systemNoise + JobOptions.rebuildableFolders,
                 continuous: Bool = false,
                 debounceSeconds: Double = 2.0,
                 fallbackScanSeconds: Double = 300,
@@ -104,7 +104,7 @@ public struct DiskSpace: Codable, Hashable, Sendable {
 }
 
 public enum SyncActionKind: String, Codable, Sendable {
-    case copyToDestination, copyToSource, deleteOnDestination, deleteOnSource, conflict
+    case copyToDestination, copyToSource, conflict
 }
 
 public struct SyncAction: Codable, Hashable, Sendable, Identifiable {
@@ -332,24 +332,26 @@ public final class SyncCoordinator: ObservableObject {
 
 ## Sync semantics (must be implemented and tested)
 
-Two-way sync. Base = manifest from last successful sync. Compare current source tree and destination tree (files only; hidden files excluded by patterns; any path ending in `.syncfoldr-part` is always excluded) against base using size + modified date (mtime tolerance 1s). Hashes are computed on transfer and stored in the manifest; if sizes/mtimes differ but hashes are equal, treat as unchanged.
+Backup. Base = manifest of what was already copied. Files are compared by size + modified date (mtime tolerance 1s). If only the date changed and the SHA-256 still matches the manifest, nothing is sent. Any path ending in `.syncfoldr-part` is always excluded.
 
-Per file:
-- In source only: not in base or source changed vs base -> `copyToDestination`. In base, source unchanged, dest missing -> `deleteOnSource` (deletion made on the other side). (If source changed after the destination deletion, recreate on destination.)
-- In destination only: mirror the rules.
-- Both exist: only source changed -> `copyToDestination`; only destination changed -> `copyToSource`; neither -> no action; both changed -> `conflict`; not in base (first run) and size/mtime equal -> no action (baseline), otherwise `conflict`.
+**No action ever deletes a file on either side.** Per file:
+- In source only -> `copyToDestination`, whether it is new or went missing on the destination.
+- In destination only -> no action. With `pullDestinationEdits`, a file that is new or changed there -> `copyToSource`; one that was deleted on this Mac stays on the destination and is not copied back.
+- Both exist: source changed, or both differ -> `copyToDestination`; only destination changed -> no action. With `pullDestinationEdits`: only destination changed -> `copyToSource`; both changed -> `conflict`.
 - Source == destination: plan has no actions and a warning.
+
+Destination record: a run walks the destination when there is no record, when the last walk is over 7 days old, when `fullCheck` is set, with `pullDestinationEdits`, or when any of 8 random recorded files is missing or has another size. Otherwise the manifest stands in for the listing.
 
 Conflict execution (never lose data):
 - `keepBoth`: keep source version at relPath on both sides; move the destination version to a sibling conflict copy named `<stem> (conflict YYYY-MM-DD HH-mm-ss).<ext>` (no extension -> no trailing dot) on both sides.
-- `preferSource`: overwrite destination with source. No copy.
-- `preferDestination`: overwrite source with destination. No copy.
+- `preferSource`: overwrite destination with source. No sibling copy; the old version is kept as above.
+- `preferDestination`: overwrite source with destination. No sibling copy; the old version is kept as above.
 - `newestWins`: newer mtime becomes the main version on both sides; the older version is saved as a conflict copy on both sides.
 - Record a `ConflictInfo` in `conflictsByJob[job.id]` for every conflict.
 
-Deletions:
-- `deleteOnDestination`: move the destination file to destination-side `_SyncFoldr Trash/<job name>/<YYYY-MM-DD HH-mm-ss>/<relPath>` when keepDeletedVersions, else remove. For SMB/SFTP this is within the backend root (`moveItem`). For local destination it is `_SyncFoldr Trash` under the destination root.
-- `deleteOnSource`: move the local source file to `~/Library/Application Support/SyncFoldr/trash/<jobID>/<timestamp>/<relPath>` when keepDeletedVersions, else remove. Never hard-delete a user file when keepDeletedVersions is true.
+Old versions (never pruned):
+- Destination: before a new version lands, whatever is at that path moves to `_SyncFoldr Versions/<job name>/<YYYY-MM-DD HH-mm-ss>/<relPath>`.
+- This Mac: before a file is replaced, it is copied to `~/Library/Application Support/SyncFoldr/trash/<jobID>/<timestamp>/<relPath>`.
 
 Transfers:
 - Upload: local file -> backend partial (resumed from `partialSize` capped at local size) -> compute local SHA-256 -> `sha256(partialFor:)` -> if verifyChecksums and mismatch, remove partial and retry once; else `commitPartial`. Never overwrite the final destination path until verification passes.
@@ -357,7 +359,9 @@ Transfers:
 - Retries: up to 2 retries with short backoff per file; failures are logged and reported in `progress.error` at the end without aborting other files.
 - Concurrency: worker pool sized from LinkProfile.recommendedConcurrency (or `job.options.maxConcurrency`), with a minimum of 1. Transfers run as a task group; progress is aggregated and published on the main actor at most ~10x/second; a 1s timer appends a `ThroughputSample` while transferring (keep last 120).
 - Pause/cancel: cooperative; pause waits for in-flight chunk operations and leaves partial files for resume. `resume(jobID:)` continues the pending plan (or simply re-runs the job). `cancel` stops and leaves partials.
-- Manifest: after each successful file, update source + destination entries (size, modified, sha256). Save on completion/failure. `lastSyncedAt` on completion. Update `store.upsert(job)` with `lastRunAt`.
+- Order: files edited in the last 30 days first, then small before large.
+- Lost destination: phase `waiting`, reconnect with backoff (5 s to 5 min) until it works or the user cancels, then carry on. A file gets 3 such retries. A full destination stops the run.
+- Manifest: each finished file is appended to `manifests/<jobID>.journal`, so a crash or quit loses no progress. Runs that walked the destination fold the journal into the JSON file. `lastSyncedAt` on completion. Update `store.upsert(job)` with `lastRunAt`.
 - Path safety: every action.relativePath is validated to stay inside the root (no absolute paths, no `..` components, no NUL); reject otherwise.
 - First run on existing identical trees records baseline without copying.
 
@@ -375,9 +379,9 @@ Transfers:
 Use Swift Testing (`import Testing`, `@Test`, `#expect`) or XCTest — either is fine. Temp dirs via `FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)`. Required coverage:
 - Planner: new/changed/deleted on both sides, conflict, first-run baseline, excludes and `.syncfoldr-part`, unchanged no-op.
 - Conflict naming, each policy outcome.
-- Trash: deletion moved to trash; keepDeletedVersions false removes.
+- Deletions on either side never propagate; replaced versions are kept.
 - LocalBackend: upload resume from partial, sha256 verify, commit, download, move/remove, disk space.
-- Coordinator end-to-end with local temp source + destination: initial copy, bidirectional edits, conflict copy, deletion + trash, manifest persistence, pause/cancel not corrupting files.
+- Coordinator end-to-end with local temp source + destination: initial copy, bidirectional edits, conflict copy, missing files, destination lost mid-run, manifest persistence, pause/cancel not corrupting files.
 - AdaptiveTuning ranges and LinkClass mapping.
 - PathValidator rejects source == destination, destination inside source, missing SMB/SFTP fields.
 - Keychain round-trip under a unique test service (clean up), skipped if Keychain is unavailable.

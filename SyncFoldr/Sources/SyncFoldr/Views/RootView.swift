@@ -70,19 +70,19 @@ struct EmptyStateView: View {
             )
             .padding(.bottom, 2)
 
-            Text("Two-way folder sync for your Mac, NAS and external disks")
+            Text("Back up folders to your NAS or another disk")
                 .font(Theme.ui(15, .medium))
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
 
-            Text("SyncFoldr keeps a folder on this Mac and a second location in step in both directions, with conflicts saved rather than overwritten.")
+            Text("Pick a folder and where to keep the copy. SyncFoldr never deletes files, and keeps the old version when a file changes.")
                 .font(Theme.ui(13))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Button("Add a sync job") {
+            Button("Add a backup") {
                 model.requestAddJob()
             }
             .buttonStyle(PrimaryButtonStyle())

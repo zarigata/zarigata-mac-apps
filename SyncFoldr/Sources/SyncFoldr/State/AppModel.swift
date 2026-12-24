@@ -42,6 +42,7 @@ final class AppModel: ObservableObject {
         let sourcePath: String
         let debounce: Double
         let fallback: Double
+        let excludes: [String]
     }
     private var watchedSignatures: [UUID: WatcherSignature] = [:]
     /// Job IDs the user explicitly cancelled, so the "Cancelled" error is not surfaced as a failure.
@@ -65,9 +66,9 @@ final class AppModel: ObservableObject {
             }
             .store(in: &cancellables)
 
-        // Views observe only this model; pass engine updates through, at most 5 per second.
+        // Views observe only this model; pass engine updates through, at most 2 per second.
         self.coordinator.objectWillChange
-            .throttle(for: .milliseconds(200), scheduler: RunLoop.main, latest: true)
+            .throttle(for: .milliseconds(500), scheduler: RunLoop.main, latest: true)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
     }
@@ -83,6 +84,11 @@ final class AppModel: ObservableObject {
         if selectedJobID == nil { selectedJobID = store.jobs.first?.id }
         refreshLaunchAtLogin()
         reconcileWatchers(for: store.jobs)
+        Task { await coordinator.loadSafeTotals() }
+        // Catch up on whatever changed while the app was closed.
+        for job in store.jobs where job.isEnabled && job.options.continuous {
+            Task { await coordinator.run(job: job) }
+        }
     }
 
     /// Starts watchers for continuous jobs not yet watched, restarts one only when
@@ -93,7 +99,7 @@ final class AppModel: ObservableObject {
         let shouldWatch = Dictionary(
             uniqueKeysWithValues: jobs
                 .filter { $0.isEnabled && $0.options.continuous }
-                .map { ($0.id, WatcherSignature(sourcePath: $0.sourcePath, debounce: $0.options.debounceSeconds, fallback: $0.options.fallbackScanSeconds)) }
+                .map { ($0.id, WatcherSignature(sourcePath: $0.sourcePath, debounce: $0.options.debounceSeconds, fallback: $0.options.fallbackScanSeconds, excludes: $0.options.excludedPatterns)) }
         )
         for job in jobs {
             guard let signature = shouldWatch[job.id] else { continue }
@@ -228,12 +234,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func syncNow(_ job: SyncJob) {
+    /// `fullCheck` compares every file on the destination instead of trusting the saved record.
+    func syncNow(_ job: SyncJob, fullCheck: Bool = false) {
         guard !coordinator.isRunning(jobID: job.id) else { return }
         cancelledJobIDs.remove(job.id)
         Task { [weak self] in
             guard let self else { return }
-            await self.coordinator.run(job: job)
+            await self.coordinator.run(job: job, fullCheck: fullCheck)
             // A user cancel reports "Cancelled" in progress.error; that is not an app error.
             guard !self.cancelledJobIDs.contains(job.id) else { return }
             if let error = self.coordinator.progressByJob[job.id]?.error, !error.isEmpty {
@@ -276,6 +283,22 @@ final class AppModel: ObservableObject {
             lastError = nil
         } catch {
             lastError = error.localizedDescription
+        }
+    }
+
+    func skipRebuildableFolders(for job: SyncJob) {
+        var updated = job
+        updated.options.excludedPatterns += job.options.missingRebuildableFolders
+        do { try store.upsert(updated) } catch {
+            lastError = error.localizedDescription
+            return
+        }
+        guard coordinator.isRunning(jobID: job.id) else { return }
+        // Restart with the shorter list; finished files are on record, so nothing is sent twice.
+        cancel(job.id)
+        Task {
+            while coordinator.isRunning(jobID: job.id) { try? await Task.sleep(nanoseconds: 200_000_000) }
+            syncNow(updated)
         }
     }
 

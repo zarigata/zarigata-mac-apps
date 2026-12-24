@@ -42,8 +42,9 @@ struct ModelTests {
     @Test func jobOptionsDefaults() {
         let options = JobOptions()
         #expect(options.conflictPolicy == .newestWins)
-        #expect(options.keepDeletedVersions)
-        #expect(options.excludedPatterns == [".DS_Store", "._*", ".Trash", ".Spotlight-V100"])
+        #expect(options.pullDestinationEdits == nil)
+        #expect(options.excludedPatterns.contains(".DS_Store"))
+        #expect(options.missingRebuildableFolders.isEmpty)
         #expect(!options.continuous)
         #expect(options.debounceSeconds == 2.0)
         #expect(options.fallbackScanSeconds == 300)
@@ -56,7 +57,7 @@ struct ModelTests {
             name: "Docs",
             sourcePath: "/tmp/src",
             destination: Destination(kind: .sftp, sftp: SFTPConfig(host: "h", port: 2222, username: "u", remotePath: "/r", identityFile: "~/.ssh/id_ed25519")),
-            options: JobOptions(conflictPolicy: .keepBoth, keepDeletedVersions: false, maxConcurrency: 3)
+            options: JobOptions(conflictPolicy: .keepBoth, pullDestinationEdits: true, maxConcurrency: 3)
         )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .deferredToDate
@@ -71,7 +72,7 @@ struct ModelTests {
 
     @Test func syncActionIDsAndPlan() {
         let a = SyncAction(kind: .copyToDestination, relativePath: "a.txt", byteSize: 10, reason: "new")
-        let b = SyncAction(kind: .deleteOnSource, relativePath: "a.txt")
+        let b = SyncAction(kind: .copyToSource, relativePath: "a.txt")
         #expect(a.id == "copyToDestination:a.txt")
         #expect(a.id != b.id)
 
@@ -127,5 +128,22 @@ struct ModelTests {
         var sample = ThroughputSample(bytesPerSecond: 100)
         sample.timestamp = Date(timeIntervalSince1970: 123)
         #expect(sample.id == sample.timestamp)
+    }
+
+    @Test func jobsSavedByOlderVersionsStillLoad() throws {
+        // Shape of a real jobs.json: has keepDeletedVersions, lacks pullDestinationEdits.
+        let json = #"{"conflictPolicy":"newestWins","continuous":true,"debounceSeconds":2,"excludedPatterns":["._*"],"# +
+            #""fallbackScanSeconds":300,"keepDeletedVersions":true,"verifyChecksums":true}"#
+        let options = try JSONDecoder().decode(JobOptions.self, from: Data(json.utf8))
+        #expect(options.pullDestinationEdits == nil)
+        #expect(options.missingRebuildableFolders == JobOptions.rebuildableFolders)
+    }
+
+    @Test func timeLeftFollowsTheSlowerOfFilesAndBytes() {
+        let now = Date()
+        var p = TransferProgress(jobID: UUID(), completedFiles: 10, totalFiles: 110, transferredBytes: 50, totalBytes: 100)
+        #expect(p.secondsLeft(now: now) == nil)
+        p.transferStartedAt = now.addingTimeInterval(-10)
+        #expect(abs((p.secondsLeft(now: now) ?? 0) - 100) < 0.01)
     }
 }

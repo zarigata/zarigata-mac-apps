@@ -41,6 +41,10 @@ enum TestUtils {
         ManifestEntry(relativePath: path, size: size, modified: modified, sha256: sha)
     }
 
+    static func hdiutil(_ args: [String]) async throws -> Int32 {
+        try await ProcessRunner.run(executable: "/usr/bin/hdiutil", arguments: args, timeout: 60).status
+    }
+
     /// Recursively lists all URLs under `root`.
     static func allFiles(under root: URL) -> [URL] {
         var result: [URL] = []

@@ -32,7 +32,7 @@ struct NewJobSheet: View {
     @State private var sftpRemotePath: String
     @State private var sftpIdentityFile: String
     @State private var conflictPolicy: ConflictPolicy
-    @State private var keepDeletedVersions: Bool
+    @State private var pullEdits: Bool
     @State private var continuous: Bool
     @State private var debounce: String
     @State private var fallbackScan: String
@@ -74,8 +74,8 @@ struct NewJobSheet: View {
             self._sftpRemotePath = State(initialValue: "")
             self._sftpIdentityFile = State(initialValue: "")
             self._conflictPolicy = State(initialValue: .newestWins)
-            self._keepDeletedVersions = State(initialValue: true)
-            self._continuous = State(initialValue: false)
+            self._pullEdits = State(initialValue: false)
+            self._continuous = State(initialValue: true)
             self._debounce = State(initialValue: "2")
             self._fallbackScan = State(initialValue: "300")
             self._verifyChecksums = State(initialValue: true)
@@ -101,7 +101,7 @@ struct NewJobSheet: View {
             self._sftpRemotePath = State(initialValue: job.destination.sftp?.remotePath ?? "")
             self._sftpIdentityFile = State(initialValue: job.destination.sftp?.identityFile ?? "")
             self._conflictPolicy = State(initialValue: options.conflictPolicy)
-            self._keepDeletedVersions = State(initialValue: options.keepDeletedVersions)
+            self._pullEdits = State(initialValue: options.pullDestinationEdits ?? false)
             self._continuous = State(initialValue: options.continuous)
             self._debounce = State(initialValue: Fmt.editableSeconds(options.debounceSeconds))
             self._fallbackScan = State(initialValue: Fmt.editableSeconds(options.fallbackScanSeconds))
@@ -184,7 +184,7 @@ struct NewJobSheet: View {
                 Text(isEditing ? "Edit job" : "New job")
                     .font(Theme.ui(17, .semibold))
                     .foregroundStyle(Theme.textPrimary)
-                Text(isEditing ? "Change paths, destination or sync options" : "Pair a folder on this Mac with a second location")
+                Text(isEditing ? "Change the folder, destination or options" : "Choose a folder and where to keep the copy")
                     .font(Theme.ui(12))
                     .foregroundStyle(Theme.textMuted)
             }
@@ -570,28 +570,36 @@ struct NewJobSheet: View {
 
     private var optionsSection: some View {
         FormGroup(title: "Options") {
-            FormRow(label: "On conflict") {
-                Picker("Conflict policy", selection: $conflictPolicy) {
-                    ForEach(ConflictPolicy.allCases, id: \.self) { policy in
-                        Text(policy.displayName).tag(policy)
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: 260)
-                .help("Used when a file changed on both sides since the last sync")
-            }
-
-            FormRow(label: "Deleted files") {
-                Toggle("Keep deleted versions in trash", isOn: $keepDeletedVersions)
-                    .toggleStyle(.switch)
-                    .tint(Theme.brass)
-                    .font(Theme.ui(13))
-                    .foregroundStyle(Theme.textPrimary)
-            }
-
-            FormRow(label: "Continuous sync") {
+            FormRow(label: "Edits on destination", alignment: .top) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("Watch for changes and sync automatically", isOn: $continuous)
+                    Toggle("Copy files edited or added there back to this Mac", isOn: $pullEdits)
+                        .toggleStyle(.switch)
+                        .tint(Theme.brass)
+                        .font(Theme.ui(13))
+                        .foregroundStyle(Theme.textPrimary)
+                    if pullEdits {
+                        HStack(spacing: 10) {
+                            Text("If both sides changed")
+                                .font(Theme.ui(12))
+                                .foregroundStyle(Theme.textSecondary)
+                            Picker("Conflict policy", selection: $conflictPolicy) {
+                                ForEach(ConflictPolicy.allCases, id: \.self) { policy in
+                                    Text(policy.displayName).tag(policy)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(maxWidth: 220)
+                        }
+                    }
+                    Text("Files are never deleted on either side. Replaced files are kept as old versions.")
+                        .font(Theme.ui(11))
+                        .foregroundStyle(Theme.textMuted)
+                }
+            }
+
+            FormRow(label: "Automatic") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("Back up changes as they happen", isOn: $continuous)
                         .toggleStyle(.switch)
                         .tint(Theme.brass)
                         .font(Theme.ui(13))
@@ -654,11 +662,8 @@ struct NewJobSheet: View {
         }
     }
 
-    /// Dependency and build output folders, recreated by their tools. `.git` is not here: it is history.
-    static let rebuildable = ["node_modules", ".venv", "venv", "__pycache__", ".build", ".next", "DerivedData"]
-
     private var excludesSection: some View {
-        FormGroup(title: "Excludes") {
+        FormGroup(title: "Skip these") {
             FormRow(label: "Patterns", alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
                     TextEditor(text: $excludes)
@@ -676,12 +681,12 @@ struct NewJobSheet: View {
                         Spacer(minLength: 8)
                         Button("Add rebuildable folders") {
                             let current = parsePatterns(excludes)
-                            let missing = Self.rebuildable.filter { !current.contains($0) }
+                            let missing = JobOptions.rebuildableFolders.filter { !current.contains($0) }
                             excludes = (current + missing).joined(separator: ", ")
                         }
                         .buttonStyle(SecondaryButtonStyle())
                         .help("Skip dependency and build folders that can be recreated: " +
-                              Self.rebuildable.joined(separator: ", ") + ". Small files are slow on a NAS.")
+                              JobOptions.rebuildableFolders.joined(separator: ", ") + ". Small files are slow on a NAS.")
                     }
                 }
             }
@@ -823,7 +828,7 @@ struct NewJobSheet: View {
 
         var options = baseJob.options
         options.conflictPolicy = conflictPolicy
-        options.keepDeletedVersions = keepDeletedVersions
+        options.pullDestinationEdits = pullEdits
         options.continuous = continuous
         options.verifyChecksums = verifyChecksums
         options.excludedPatterns = parsePatterns(excludes)

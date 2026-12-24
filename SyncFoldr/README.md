@@ -1,15 +1,18 @@
 # SyncFoldr
 
-A native macOS two-way folder sync app for people who keep work on a Mac, a NAS and an external disk. Pair a folder on this Mac with a local disk, an SMB share or an SFTP host, and SyncFoldr keeps both sides in step without silently overwriting work.
+A native macOS backup app for people who keep work on a Mac and want it safe on a NAS, an SFTP host or another disk. It copies new and changed files there, keeps the old versions, and **never deletes a file on either side**.
 
 ## Features
 
-- **Two-way sync** — compares both trees against the last sync manifest (size and modified date), copies changes in either direction, and propagates deletions.
-- **Conflict handling** — per-job policy: keep both, prefer this Mac, prefer destination, or newest wins. Losing versions are saved as sibling conflict copies; nothing is discarded.
-- **Trash for deletions** — deletions are moved to `_SyncFoldr Trash/<job name>/<timestamp>/` on the destination side, or to `~/Library/Application Support/SyncFoldr/trash/<jobID>/<timestamp>/` locally, unless "keep deleted versions" is turned off.
+- **Backup, not mirror** — a file deleted on the Mac stays in the backup; a file missing from the backup is copied again. There is no delete action in the code.
+- **Old versions kept** — before a changed file is replaced, the old one moves to `_SyncFoldr Versions/<job name>/<timestamp>/` on the destination. Versions are never pruned, so clear that folder yourself if it grows too large.
+- **Built for slow destinations** — recently edited files go first, then small before large. Each finished file is recorded at once, so quitting, a crash or a reboot never starts the backup over. If the NAS drops off the network, the run waits, reconnects and carries on.
+- **Does not re-walk the NAS each time** — a saved record stands in for the destination listing, checked against a few random files each run and in full once a week, or when you press **Check every file**.
+- **Sends only real changes** — files whose date changed but content did not are not sent. New jobs skip folders your tools recreate (`node_modules`, `.venv`, `.build` and similar).
+- **Optional: edit on the NAS** — turn on "Copy files edited or added there back to this Mac". If both sides changed, the per-job policy picks the main version and the other is kept.
 - **Verified, resumable transfers** — files stream into hidden `.syncfoldr-part` files, resume from the existing partial, are SHA-256 verified before an atomic rename, and are retried with backoff on failure.
 - **Link profiling and adaptive concurrency** — a small probe measures write/read MB/s, latency, interface link speed and free space, classifies the link (local SSD/HDD, SMB LAN, SFTP, slow), and recommends worker and chunk counts. Override workers per job if needed.
-- **Continuous sync and menu bar** — FSEvents watches the source folder with a debounce and a fallback scan timer; the menu bar extra shows overall and per-job status and offers Sync now, Pause/Resume, Open and Quit even when the window is closed.
+- **Automatic backup and menu bar** — FSEvents watches the source folder with a debounce and a fallback scan timer; the menu bar extra shows overall and per-job status and offers Back up now, Pause/Resume, Open and Quit even when the window is closed.
 - **Launch at login** — optional `SMAppService.mainApp` registration from Settings.
 - **Destinations** — local folder, SMB share, SFTP.
 - **Nearby list** — the destination form lists SMB servers and SFTP hosts found over Bonjour, plus mounted network shares and external disks. Picking an SMB server fills in its address and offers its shares (listed as guest) in a menu next to the Share field. **Browse** mounts the share (typed password, Keychain or guest) and opens it in the standard folder picker so you click to the subfolder instead of typing it; picking a disk opens the picker on that disk.
@@ -30,7 +33,7 @@ The app icon lives in `assets/AppIcon.icns`; regenerate it with `swift scripts/m
 
 ### Testing against a real NAS
 
-The core suite runs offline. To also run a live two-way sync against an SMB share (it works in a throwaway `syncfoldr-test-*` folder and removes it afterwards):
+The core suite runs offline. To also run a live backup against an SMB share (it works in a throwaway `syncfoldr-test-*` folder and removes it afterwards):
 
 ```sh
 SYNCFOLDR_NAS=cube.local/DRIVE2 swift test --filter NAS        # guest
@@ -47,9 +50,9 @@ SYNCFOLDR_NAS=nas.local/Backup/alice swift test --filter NAS     # user, passwor
 
 ## Safety model
 
-- Both sides are compared against the manifest from the last successful sync; unchanged files are left alone and a first run on identical trees records a baseline without copying.
-- Conflicts never lose data: the policy picks the main version and the other is saved as a conflict copy; every conflict is recorded with its resolution and saved-as path.
-- With "keep deleted versions" on, a deletion moves the file to trash instead of removing it, on both local and remote destinations.
+- Deletions never propagate, in either direction, with any setting.
+- Anything about to be replaced is kept first, even if SyncFoldr did not know it was there.
+- If a share or disk drops mid-run, SyncFoldr refuses to write into the empty mount point it leaves behind, so files are never "backed up" onto the same Mac by mistake.
 - A destination file is never replaced until the partial upload passes checksum verification; downloads are verified in a temporary file before being renamed over the source.
 - Every relative path is validated to stay inside the root (no absolute paths, no `..`, no NUL), and `.syncfoldr-part` files are always excluded.
 - Pause and cancel are cooperative and leave partial files for resume; profiling failure is non-fatal.
@@ -57,6 +60,8 @@ SYNCFOLDR_NAS=nas.local/Backup/alice swift test --filter NAS     # user, passwor
 
 ## Known v1 limitations
 
+- Edits made on the destination between weekly checks are not listed anywhere; they are kept as an old version if the Mac's copy changes later.
+- A renamed file is sent again and the old name stays in the backup.
 - No block-level delta sync; a changed file is transferred whole (resuming partials where possible).
 - No SFTP password authentication.
 - No cloud providers (Dropbox, iCloud Drive, Google Drive and similar).

@@ -26,6 +26,10 @@ public enum AppPaths {
         manifestsDirectory(in: base).appendingPathComponent("\(jobID.uuidString).json")
     }
 
+    static func manifestJournal(for jobID: UUID, in base: URL = defaultBaseDirectory) -> URL {
+        manifestsDirectory(in: base).appendingPathComponent("\(jobID.uuidString).journal")
+    }
+
     public static func mountsDirectory(in base: URL = defaultBaseDirectory) -> URL {
         base.appendingPathComponent("mounts", isDirectory: true)
     }
@@ -107,7 +111,7 @@ public struct ExcludeMatcher: Sendable, Equatable {
         for component in relativePath.split(separator: "/") {
             if component.hasPrefix("._") { return true }
             if component == ".syncfoldr-probe" { return true }
-            if component == Trash.destinationFolderName { return true }
+            if Trash.isOwnFolder(component) { return true }
             if volumeSystemFolders.contains(component) { return true }
         }
         return false
@@ -133,7 +137,7 @@ public struct ExcludeMatcher: Sendable, Equatable {
     }
 
     public func isExcludedComponent(_ name: String) -> Bool {
-        if name.hasPrefix("._") || name == ".syncfoldr-probe" || name == Trash.destinationFolderName { return true }
+        if name.hasPrefix("._") || name == ".syncfoldr-probe" || Trash.isOwnFolder(name) { return true }
         if Self.volumeSystemFolders.contains(Substring(name)) { return true }
         if name.hasSuffix(".syncfoldr-part") { return true }
         for pattern in patterns where !pattern.contains("/") {
@@ -161,6 +165,12 @@ enum FSUtility {
     static func regularFileSize(atPath path: String) -> Int64? {
         guard let info = lstatInfo(atPath: path), !info.isDirectory else { return nil }
         return info.size
+    }
+
+    /// Definitely gone, as opposed to unreadable right now.
+    static func isMissing(atPath path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) != 0 && errno == ENOENT
     }
 
     static func fileExists(atPath path: String) -> Bool {

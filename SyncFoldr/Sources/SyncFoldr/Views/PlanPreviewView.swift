@@ -39,10 +39,10 @@ struct PlanPreviewView: View {
                     .padding(.vertical, 16)
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("No preview yet")
+                        Text("Not checked yet")
                             .font(Theme.ui(13, .medium))
                             .foregroundStyle(Theme.textSecondary)
-                        Text("Run a dry preview to see what would change before anything is written.")
+                        Text("Lists what the next backup would copy, without writing anything.")
                             .font(Theme.ui(12))
                             .foregroundStyle(Theme.textMuted)
                     }
@@ -53,14 +53,14 @@ struct PlanPreviewView: View {
     }
 
     private var header: some View {
-        SectionHeader("Plan preview") {
+        SectionHeader("What would be copied") {
             Button {
                 if isPreviewing { model.cancelPlan(for: job.id) } else { model.refreshPlan(for: job) }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: isPreviewing ? "stop" : "eye")
                         .font(.system(size: 12, weight: .regular))
-                    Text(isPreviewing ? "Stop preview" : "Preview plan")
+                    Text(isPreviewing ? "Stop" : "Check now")
                 }
             }
             .buttonStyle(SecondaryButtonStyle())
@@ -103,7 +103,7 @@ struct PlanPreviewView: View {
             Image(systemName: "checkmark.circle")
                 .font(.system(size: 13, weight: .regular))
                 .foregroundStyle(Theme.success)
-            Text("Both sides already match.")
+            Text("Everything is already backed up.")
                 .font(Theme.ui(13))
                 .foregroundStyle(Theme.textSecondary)
         }
@@ -113,7 +113,8 @@ struct PlanPreviewView: View {
     // MARK: Table
 
     private func table(_ plan: SyncPlan) -> some View {
-        let rows = plan.actions
+        // First rows only: the totals above cover the rest, and a list of 100k+ rows stalls the window.
+        let rows = Array(plan.actions.prefix(200))
         return VStack(spacing: 0) {
             tableHeader
             Hairline()
@@ -131,6 +132,11 @@ struct PlanPreviewView: View {
             }
             .frame(maxHeight: 228)
             .scrollIndicators(.visible)
+            if plan.actions.count > rows.count {
+                Hairline()
+                MetaText("and \((plan.actions.count - rows.count).formatted()) more")
+                    .padding(8)
+            }
         }
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
@@ -167,7 +173,7 @@ struct PlanPreviewView: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(action.kind == .conflict ? Theme.brass : Theme.textSecondary)
                     .frame(width: 16)
-                Text(action.kind.uiTitle(keepDeletedVersions: job.options.keepDeletedVersions))
+                Text(action.kind.uiTitle)
                     .font(Theme.ui(12))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
@@ -291,5 +297,5 @@ struct PlanPreviewSummary: View {
 /// "Scanning both sides", then a live count once the destination walk reports one.
 func scanText(_ scanned: Int?, long: Bool) -> String {
     guard let scanned else { return long ? "Scanning both sides for changes" : "Scanning both sides" }
-    return "Scanning the destination: \(scanned.formatted()) items so far"
+    return "Scanning: \(scanned.formatted()) items so far"
 }

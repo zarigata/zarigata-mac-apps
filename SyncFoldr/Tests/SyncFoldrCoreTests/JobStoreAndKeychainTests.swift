@@ -102,7 +102,28 @@ struct JobStoreTests {
         #expect(FileManager.default.fileExists(atPath: base.appendingPathComponent("manifests/\(id.uuidString).json").path))
     }
 
-    @Test func removeDeletesManifestAndTrash() throws {
+    @Test func journaledCopiesSurviveACrashEvenWithATornLastLine() throws {
+        let base = TestUtils.makeTempDir("journal")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = JobStore(baseDirectory: base)
+        let id = UUID()
+        let url = AppPaths.manifestJournal(for: id, in: base)
+        let a = TestUtils.manifestEntry("a.txt", size: 1), b = TestUtils.manifestEntry("b.txt", size: 2)
+        ManifestJournal(url: url).append(source: a, destination: a)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(#"{"source":{"rel"#.utf8))
+        try handle.close()
+        ManifestJournal(url: url).append(source: b, destination: b)
+
+        let loaded = store.loadManifest(for: id)
+        #expect(Set(loaded.source.keys) == ["a.txt", "b.txt"])
+        try store.saveManifest(loaded, for: id)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(store.loadManifest(for: id).destination.count == 2)
+    }
+
+    @Test func removeDropsTheRecordButKeepsOldVersions() throws {
         let base = TestUtils.makeTempDir("jobstore-remove")
         defer { try? FileManager.default.removeItem(at: base) }
         let store = JobStore(baseDirectory: base)
@@ -116,6 +137,6 @@ struct JobStoreTests {
         #expect(FileManager.default.fileExists(atPath: base.appendingPathComponent("manifests/\(job.id.uuidString).json").path))
         try store.remove(id: job.id)
         #expect(!FileManager.default.fileExists(atPath: base.appendingPathComponent("manifests/\(job.id.uuidString).json").path))
-        #expect(!FileManager.default.fileExists(atPath: trashDir.path))
+        #expect(FileManager.default.fileExists(atPath: trashDir.path))
     }
 }

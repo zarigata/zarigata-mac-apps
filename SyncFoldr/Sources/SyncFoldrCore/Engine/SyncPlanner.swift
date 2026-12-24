@@ -1,6 +1,8 @@
 import Foundation
 
-/// Pure two-way diff planner. Base = manifest from the last successful sync.
+/// Pure backup planner. Base = manifest of what was already copied.
+/// It never plans a deletion: a file missing on one side is copied there or left alone.
+/// Without `pullDestinationEdits` it only ever plans copies to the destination.
 /// Comparison uses size + modified date with a 1s tolerance; when precomputed SHA-256
 /// hashes are supplied and equal, a size/mtime difference is treated as unchanged.
 public enum SyncPlanner {
@@ -39,6 +41,7 @@ public enum SyncPlanner {
 
         let allPaths = Set(sourceMap.keys).union(destMap.keys).sorted()
         var actions: [SyncAction] = []
+        let pull = options.pullDestinationEdits ?? false
 
         for path in allPaths {
             let src = sourceMap[path]
@@ -48,27 +51,20 @@ public enum SyncPlanner {
 
             switch (src, dst) {
             case let (src?, nil):
-                // In source only.
-                let base = baseSource ?? baseDest
-                if let base, !isChanged(src, from: base, currentHash: sourceHashes[path], timeTolerance: timeTolerance) {
-                    // Source unchanged since last sync, destination missing: deletion on the other side.
-                    actions.append(SyncAction(kind: .deleteOnSource, relativePath: path, byteSize: 0,
-                                              reason: "Deleted on destination"))
-                } else {
-                    actions.append(SyncAction(kind: .copyToDestination, relativePath: path, byteSize: src.size,
-                                              reason: base == nil ? "New file on this Mac" : "Changed on this Mac"))
-                }
+                // In source only: new, or gone from the destination. Either way it needs a copy there.
+                actions.append(SyncAction(kind: .copyToDestination, relativePath: path, byteSize: src.size,
+                                          reason: baseSource == nil && baseDest == nil
+                                              ? "New file on this Mac" : "Missing on destination"))
 
             case let (nil, dst?):
-                // In destination only.
+                // In destination only: deleted on this Mac (the backup keeps it), or made over there.
+                guard pull else { continue }
                 let base = baseDest ?? baseSource
                 if let base, !isChanged(dst, from: base, currentHash: destinationHashes[path], timeTolerance: timeTolerance) {
-                    actions.append(SyncAction(kind: .deleteOnDestination, relativePath: path, byteSize: 0,
-                                              reason: "Deleted on this Mac"))
-                } else {
-                    actions.append(SyncAction(kind: .copyToSource, relativePath: path, byteSize: dst.size,
-                                              reason: base == nil ? "New file on destination" : "Changed on destination"))
+                    continue
                 }
+                actions.append(SyncAction(kind: .copyToSource, relativePath: path, byteSize: dst.size,
+                                          reason: base == nil ? "New file on destination" : "Changed on destination"))
 
             case let (src?, dst?):
                 // Exists on both sides.
@@ -79,9 +75,7 @@ public enum SyncPlanner {
                         // First run identical files: record baseline, no transfer.
                         continue
                     }
-                    actions.append(SyncAction(kind: .conflict, relativePath: path,
-                                              byteSize: max(src.size, dst.size),
-                                              reason: "Both sides changed before first sync"))
+                    actions.append(differing(path, src, dst, pull, "Both sides changed before first sync"))
                     continue
                 }
 
@@ -105,14 +99,13 @@ public enum SyncPlanner {
                     actions.append(SyncAction(kind: .copyToDestination, relativePath: path, byteSize: src.size,
                                               reason: "Changed on this Mac"))
                 case (false, true):
+                    guard pull else { continue }  // an edit made on the backup stays there
                     actions.append(SyncAction(kind: .copyToSource, relativePath: path, byteSize: dst.size,
                                               reason: "Changed on destination"))
                 case (false, false):
                     continue
                 case (true, true):
-                    actions.append(SyncAction(kind: .conflict, relativePath: path,
-                                              byteSize: max(src.size, dst.size),
-                                              reason: "Changed on both sides"))
+                    actions.append(differing(path, src, dst, pull, "Changed on both sides"))
                 }
 
             case (nil, nil):
@@ -122,6 +115,14 @@ public enum SyncPlanner {
 
         let totalBytes = actions.reduce(Int64(0)) { $0 + max(0, $1.byteSize) }
         return SyncPlan(jobID: jobID, actions: actions, totalBytes: totalBytes, warning: nil)
+    }
+
+    /// Two-way: a conflict to resolve. Backup: this Mac's version goes up, the other is kept as an old version.
+    private static func differing(_ path: String, _ src: FileEntry, _ dst: FileEntry, _ pull: Bool,
+                                  _ reason: String) -> SyncAction {
+        pull ? SyncAction(kind: .conflict, relativePath: path, byteSize: max(src.size, dst.size), reason: reason)
+             : SyncAction(kind: .copyToDestination, relativePath: path, byteSize: src.size,
+                          reason: "Differs on destination, old version kept")
     }
 
     // MARK: - Comparison helpers

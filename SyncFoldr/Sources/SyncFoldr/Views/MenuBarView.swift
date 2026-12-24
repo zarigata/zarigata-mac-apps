@@ -26,8 +26,8 @@ struct MenuBarStatusIcon: View {
     }
 
     private var accessibilityText: String {
-        if !activePhases.isEmpty { return "SyncFoldr, syncing" }
-        if hasFailure { return "SyncFoldr, a job failed" }
+        if !activePhases.isEmpty { return "SyncFoldr, backing up" }
+        if hasFailure { return "SyncFoldr, a backup needs attention" }
         return "SyncFoldr, idle"
     }
 }
@@ -48,7 +48,7 @@ struct MenuBarContentView: View {
                 .overlay(Theme.hairline)
 
             if model.jobs.isEmpty {
-                Text("No sync jobs yet")
+                Text("No backups yet")
                     .font(Theme.ui(12))
                     .foregroundStyle(Theme.textMuted)
                     .padding(.horizontal, 14)
@@ -78,7 +78,7 @@ struct MenuBarContentView: View {
                 MenuBarAction(title: "Open SyncFoldr", symbol: "macwindow") {
                     model.openMainWindow(openWindow)
                 }
-                MenuBarAction(title: "Add sync job", symbol: "plus") {
+                MenuBarAction(title: "Add backup", symbol: "plus") {
                     model.openMainWindow(openWindow)
                     model.requestAddJob()
                 }
@@ -120,7 +120,7 @@ struct MenuBarContentView: View {
     private var overallStatus: String {
         let running = model.jobs.filter { model.isRunning($0.id) }.count
         let watching = model.jobs.filter { $0.isEnabled && $0.options.continuous }.count
-        if running > 0 { return "\(running) syncing" }
+        if running > 0 { return "\(running) backing up" }
         if watching > 0 { return "\(watching) watching" }
         return model.jobs.isEmpty ? "idle" : "idle · \(model.jobs.count) jobs"
     }
@@ -166,7 +166,7 @@ struct MenuBarJobRow: View {
                     }
                     .buttonStyle(MenuBarButtonStyle())
                 } else {
-                    Button("Sync now") {
+                    Button("Back up now") {
                         model.syncNow(job)
                     }
                     .buttonStyle(MenuBarButtonStyle())

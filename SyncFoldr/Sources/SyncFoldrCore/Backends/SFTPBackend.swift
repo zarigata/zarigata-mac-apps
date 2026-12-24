@@ -263,7 +263,7 @@ public final class SFTPBackend: SyncBackend, CancellableTransferBackend, AsyncPa
     public func listTree(excluding patterns: [String]) async throws -> [FileEntry] {
         try requireConnected()
         let script = SFTPCommandBuilder.listScript(root: config.remotePath)
-        let result = try await runSSH(remoteCommand: script, timeout: 60)
+        let result = try await runSSH(remoteCommand: script, timeout: 3600)  // a big tree on a slow disk
         guard result.status == 0 else {
             // A missing remote root yields an empty tree.
             if result.status == 0 { return [] }
@@ -405,7 +405,7 @@ public final class SFTPBackend: SyncBackend, CancellableTransferBackend, AsyncPa
     public func sha256(partialFor relativePath: String) async throws -> String {
         try requireConnected()
         let partialRemote = try remoteURL(relativePath: partialPath(for: relativePath))
-        let result = try await runSSH(remoteCommand: SFTPCommandBuilder.shasumCommand(path: partialRemote), timeout: 120)
+        let result = try await runSSH(remoteCommand: SFTPCommandBuilder.shasumCommand(path: partialRemote), timeout: 3600)
         guard result.status == 0, let hash = SFTPCommandBuilder.parseShasum(result.stdoutText) else {
             let stderr = result.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
             if stderr.lowercased().contains("no such file") {
@@ -419,7 +419,7 @@ public final class SFTPBackend: SyncBackend, CancellableTransferBackend, AsyncPa
     public func sha256(of relativePath: String) async throws -> String {
         try requireConnected()
         let remoteFile = try remoteURL(relativePath: relativePath)
-        let result = try await runSSH(remoteCommand: SFTPCommandBuilder.shasumCommand(path: remoteFile), timeout: 120)
+        let result = try await runSSH(remoteCommand: SFTPCommandBuilder.shasumCommand(path: remoteFile), timeout: 3600)
         guard result.status == 0, let hash = SFTPCommandBuilder.parseShasum(result.stdoutText) else {
             let stderr = result.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
             if stderr.lowercased().contains("no such file") {
@@ -456,7 +456,11 @@ public final class SFTPBackend: SyncBackend, CancellableTransferBackend, AsyncPa
         try requireConnected()
         let fromRemote = try remoteURL(relativePath: from)
         let toRemote = try remoteURL(relativePath: to)
-        let result = try await runSSH(remoteCommand: SFTPCommandBuilder.mvCommand(from: fromRemote, to: toRemote), timeout: 60)
+        let missing = "syncfoldr-missing"
+        let quoted = SFTPCommandBuilder.shellQuote(fromRemote)
+        let result = try await runSSH(remoteCommand: "if [ ! -e \(quoted) ] && [ ! -L \(quoted) ]; then echo \(missing); else " +
+                                      SFTPCommandBuilder.mvCommand(from: fromRemote, to: toRemote) + "; fi", timeout: 60)
+        if result.status == 0, result.stdoutText.contains(missing) { throw BackendError.missingFile(from) }
         guard result.status == 0 else {
             throw BackendError.processFailed(command: "mv", status: result.status,
                                              stderr: result.stderrText.trimmingCharacters(in: .whitespacesAndNewlines))

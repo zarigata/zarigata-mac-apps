@@ -5,7 +5,7 @@
 # zarigata mac apps
 
 **Small native Mac apps that do one job each.**
-An SSH client, a two-way folder sync for your NAS, and a skull that keeps your Mac awake.
+An SSH client, a folder backup for your NAS, and a skull that keeps your Mac awake.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/zarigata/zarigata-mac-apps/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/zarigata/zarigata-mac-apps/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/zarigata/zarigata-mac-apps?style=flat-square)](https://github.com/zarigata/zarigata-mac-apps/releases/latest)
@@ -23,7 +23,7 @@ An SSH client, a two-way folder sync for your NAS, and a skull that keeps your M
 | | App | What it does | Size | Needs |
 | --- | --- | --- | --- | --- |
 | <img src="docs/assets/sshailer-icon.png" width="20" alt=""> | **[SShailer](SShailer/)** | SSH terminal, SFTP browser, port forwarding and a portable encrypted vault. A native PuTTY and Termora alternative | 9 MB | macOS 15, Apple Silicon |
-| <img src="docs/assets/syncfoldr-icon.png" width="20" alt=""> | **[SyncFoldr](SyncFoldr/)** | Two-way folder sync between your Mac and a NAS (SMB), an SFTP host or an external disk, with conflict copies and verified transfers | 3 MB | macOS 14 |
+| <img src="docs/assets/syncfoldr-icon.png" width="20" alt=""> | **[SyncFoldr](SyncFoldr/)** | Folder backup from your Mac to a NAS (SMB), an SFTP host or an external disk. Never deletes, keeps old versions | 3 MB | macOS 14 |
 | <img src="docs/assets/crazy-1.svg" width="28" alt=""> | **[Coca](Coca/)** | A menu-bar skull that keeps your Mac and display awake with `caffeinate` | under 1 MB | macOS 14 |
 
 All three are written in Swift with SwiftUI or AppKit. None of them has telemetry or an account, none phones home, and none needs a runtime installed first.
@@ -42,7 +42,8 @@ All three are written in Swift with SwiftUI or AppKit. None of them has telemetr
 
 - **Finds your destinations**: SMB servers and SFTP hosts on the network (Bonjour), plus mounted shares and external disks, in one list
 - **Opens them for you**: pick a NAS and its shares show up in a menu; press Browse to mount the share and click to the folder you want
-- Two-way sync against the last known state, with deletions, a trash folder and conflict copies, so nothing is silently overwritten
+- Backs up new and changed files, never deletes on either side, and keeps the old version of anything it replaces
+- Survives a slow or dropped NAS: it waits, reconnects and carries on, and a restart never starts over
 - Resumable transfers, verified with SHA-256 before anything is replaced
 - Watch mode, menu bar status and launch at login. Idles at 0% CPU and about 34 MB of memory
 - Works with old NAS boxes: tested live against a Seagate BlackArmor that only speaks SMB1, as guest
@@ -94,7 +95,7 @@ SYNCFOLDR_NAS=nas.local/Share swift test --filter NAS   # in SyncFoldr/: live sy
 ```
 .
 ├── SShailer/     SSH and SFTP client     (Swift package, libssh2 vendored)
-├── SyncFoldr/    Two-way folder sync     (Swift package: SyncFoldrCore + app)
+├── SyncFoldr/    Folder backup           (Swift package: SyncFoldrCore + app)
 ├── Coca/         Keep-awake menu bar app (one Swift file + SVG frames)
 ├── docs/         GitHub Pages site (landing page, SShailer tour, screenshots)
 └── .github/      CI for all three apps and the release workflow

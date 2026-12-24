@@ -12,14 +12,29 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
 
     private let stateQueue = DispatchQueue(label: "com.syncfoldr.localbackend.state")
     private var _connected = false
+    /// Volume the root was on at connect.
+    private var rootDevice: dev_t?
     /// Folders known to exist. Each mkdir check is a network round trip on a NAS mount.
     private var knownDirectories: Set<String> = []
 
     private func ensureParent(of url: URL) throws {
         let dir = url.deletingLastPathComponent().path
         if stateQueue.sync(execute: { knownDirectories.contains(dir) }) { return }
+        try checkSameVolume()
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         stateQueue.sync { _ = knownDirectories.insert(dir) }
+    }
+
+    /// When a share drops, its mount point becomes a plain local folder: writing there would
+    /// "back up" files onto this same Mac. Refuse unless the root is still on the same volume.
+    private func checkSameVolume() throws {
+        guard let expected = stateQueue.sync(execute: { rootDevice }) else { throw BackendError.notConnected }
+        guard Self.device(of: root) == expected else { throw BackendError.notConnected }
+    }
+
+    private static func device(of url: URL) -> dev_t? {
+        var st = stat()
+        return stat(url.path, &st) == 0 ? st.st_dev : nil
     }
 
     /// Anything removed or moved may have been a cached folder.
@@ -41,7 +56,13 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
         } else {
             try fm.createDirectory(at: root, withIntermediateDirectories: true)
         }
-        stateQueue.sync { _connected = true }
+        guard let device = Self.device(of: root) else { throw BackendError.notConnected }
+        // Reconnecting after an external volume vanished: its path may now be a folder on this Mac's own disk.
+        let own = Self.device(of: URL(fileURLWithPath: NSHomeDirectory()))
+        if let before = stateQueue.sync(execute: { rootDevice }), before != own, device == own {
+            throw BackendError.notConnected
+        }
+        stateQueue.sync { _connected = true; rootDevice = device; knownDirectories.removeAll() }
     }
 
     public func disconnect() async {
@@ -81,7 +102,15 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
         let stop = scanShouldStop
         return try LocalScanner.scan(root: root, excludedPatterns: patterns,
                                      shouldStop: { Task.isCancelled || stop?() == true },
-                                     progress: scanProgress)
+                                     progress: scanProgress,
+                                     onUnreadable: { _, error in
+                                         // A folder we may not open is skipped; any other failure means the
+                                         // listing is incomplete, so stop rather than act on half a tree.
+                                         let ns = error as NSError
+                                         let denied = ns.code == CocoaError.fileReadNoPermission.rawValue
+                                             || (ns.domain == NSPOSIXErrorDomain && [EACCES, EPERM].contains(Int32(ns.code)))
+                                         if !denied && !(error is DuplicateNameError) { throw error }
+                                     })
     }
 
     public func diskSpace() async throws -> DiskSpace {
@@ -235,6 +264,7 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
         let partialURL = try url(for: partialPath(for: relativePath))
         let finalURL = try url(for: relativePath)
         // No second fsync: upload() flushed the partial before closing it.
+        try checkSameVolume()
         try ensureParent(of: finalURL)
         do {
             try FSUtility.atomicRename(from: partialURL.path, to: finalURL.path)
@@ -254,8 +284,12 @@ public final class LocalBackend: SyncBackend, CancellableTransferBackend {
         guard isConnected() else { throw BackendError.notConnected }
         let fromURL = try url(for: from)
         let toURL = try url(for: to)
-        guard FileManager.default.fileExists(atPath: fromURL.path) else {
-            throw BackendError.missingFile(from)
+        try checkSameVolume()
+        // Only a definite "not there" is missingFile: callers overwrite on it, so a timeout must not pass for one.
+        var st = stat()
+        guard lstat(fromURL.path, &st) == 0 else {
+            let code = POSIXErrorCode(rawValue: errno) ?? .EIO
+            throw code == .ENOENT ? BackendError.missingFile(from) : POSIXError(code)
         }
         forgetDirectories()
         try FSUtility.ensureParentDirectory(forFileAt: toURL)

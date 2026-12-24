@@ -84,9 +84,15 @@ public enum ConflictPolicy: String, Codable, CaseIterable, Sendable {
 }
 
 public struct JobOptions: Codable, Hashable, Sendable {
+    public static let systemNoise = [".DS_Store", "._*", ".Trash", ".Spotlight-V100"]
+    /// Dependency and build output folders, recreated by their tools. `.git` is not here: it is history.
+    public static let rebuildableFolders = ["node_modules", ".venv", "venv", "__pycache__", ".build", ".next", "DerivedData"]
+
     public var conflictPolicy: ConflictPolicy   // default .newestWins
-    public var keepDeletedVersions: Bool        // default true
-    public var excludedPatterns: [String]       // default [".DS_Store", "._*", ".Trash", ".Spotlight-V100"]
+    /// Also copy edits and new files from the destination to this Mac. nil/false = pure backup.
+    /// Optional so jobs.json files written before this option still decode.
+    public var pullDestinationEdits: Bool?
+    public var excludedPatterns: [String]       // default: system noise + rebuildableFolders
     public var continuous: Bool                 // default false
     public var debounceSeconds: Double          // default 2.0
     public var fallbackScanSeconds: Double      // default 300
@@ -94,21 +100,25 @@ public struct JobOptions: Codable, Hashable, Sendable {
     public var maxConcurrency: Int?             // default nil = automatic
 
     public init(conflictPolicy: ConflictPolicy = .newestWins,
-                keepDeletedVersions: Bool = true,
-                excludedPatterns: [String] = [".DS_Store", "._*", ".Trash", ".Spotlight-V100"],
+                pullDestinationEdits: Bool? = nil,
+                excludedPatterns: [String] = JobOptions.systemNoise + JobOptions.rebuildableFolders,
                 continuous: Bool = false,
                 debounceSeconds: Double = 2.0,
                 fallbackScanSeconds: Double = 300,
                 verifyChecksums: Bool = true,
                 maxConcurrency: Int? = nil) {
         self.conflictPolicy = conflictPolicy
-        self.keepDeletedVersions = keepDeletedVersions
+        self.pullDestinationEdits = pullDestinationEdits
         self.excludedPatterns = excludedPatterns
         self.continuous = continuous
         self.debounceSeconds = debounceSeconds
         self.fallbackScanSeconds = fallbackScanSeconds
         self.verifyChecksums = verifyChecksums
         self.maxConcurrency = maxConcurrency
+    }
+
+    public var missingRebuildableFolders: [String] {
+        Self.rebuildableFolders.filter { !excludedPatterns.contains($0) }
     }
 }
 

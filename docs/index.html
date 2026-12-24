@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>zarigata mac apps — SShailer, SyncFoldr and Coca, small native apps for macOS</title>
-<meta name="description" content="Three free, open-source, native Mac apps: SShailer (SSH and SFTP client), SyncFoldr (two-way folder sync for NAS, SMB, SFTP and external disks) and Coca (keep your Mac awake from the menu bar).">
+<meta name="description" content="Three free, open-source, native Mac apps: SShailer (SSH and SFTP client), SyncFoldr (folder backup for NAS, SMB, SFTP and external disks) and Coca (keep your Mac awake from the menu bar).">
 <link rel="canonical" href="https://zarigata.github.io/zarigata-mac-apps/">
 <meta name="theme-color" content="#1b1a18">
 <meta property="og:type" content="website">
@@ -162,7 +162,7 @@
   <div class="wrap">
     <div>
       <h1>Small Mac apps that do one job each</h1>
-      <p class="lede">An SSH client, a two-way folder sync for your NAS, and a skull that keeps your Mac awake. Native Swift, free, open source, and a few megabytes each.</p>
+      <p class="lede">An SSH client, a folder backup for your NAS, and a skull that keeps your Mac awake. Native Swift, free, open source, and a few megabytes each.</p>
       <div class="actions">
         <a class="btn primary" href="https://github.com/zarigata/zarigata-mac-apps/releases/latest">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v9M4 7l4 4 4-4M3 14h10"/></svg>
@@ -214,13 +214,13 @@ coca  sshailer  syncfoldr
   <div class="wrap">
     <div class="copy">
       <div class="app-head"><img src="assets/syncfoldr-icon.png" alt=""><h2>SyncFoldr</h2></div>
-      <p class="what">Keeps a folder on your Mac and a folder on your NAS, SFTP host or external disk in step, both ways, without silently overwriting anything.</p>
+      <p class="what">Backs up folders from your Mac to your NAS, SFTP host or external disk. It never deletes files and keeps the old version of anything it replaces.</p>
       <ul class="tags"><li>3 MB</li><li>0% CPU idle</li><li>macOS 14</li><li>SMB1–3 · SFTP · local</li></ul>
       <ul class="points">
         <li><b>Finds your shares</b>: NAS boxes, SFTP hosts and plugged-in disks show up in a list. Open any share or disk and click your way to the folder, no paths to type</li>
-        <li><b>Two-way sync</b> against the last known state, with deletions, conflict copies and a trash folder</li>
+        <li><b>Never deletes</b>: files you remove from the Mac stay in the backup, and changed files keep their old version</li>
         <li><b>Verified transfers</b> that resume, checked with SHA-256 before anything is replaced</li>
-        <li><b>Menu bar and watch mode</b> so it syncs as you save. Tested against a 2010-era Seagate NAS on SMB1</li>
+        <li><b>Menu bar and watch mode</b> so it backs up as you save. Tested against a 2010-era Seagate NAS on SMB1</li>
       </ul>
       <div class="actions">
         <a class="btn primary" href="https://github.com/zarigata/zarigata-mac-apps/releases/latest/download/SyncFoldr-macos-arm64.zip">Download SyncFoldr</a>
@@ -279,7 +279,7 @@ cd zarigata-mac-apps/SyncFoldr
         <thead><tr><th>App</th><th>What it does</th><th>Size</th><th>Needs</th><th>Build</th></tr></thead>
         <tbody>
           <tr><td>SShailer</td><td>SSH, SFTP and port forwards</td><td>9 MB</td><td>macOS 15, Apple Silicon</td><td><code>scripts/build-app.sh</code></td></tr>
-          <tr><td>SyncFoldr</td><td>Two-way folder sync</td><td>3 MB</td><td>macOS 14</td><td><code>scripts/build-app.sh</code></td></tr>
+          <tr><td>SyncFoldr</td><td>Folder backup</td><td>3 MB</td><td>macOS 14</td><td><code>scripts/build-app.sh</code></td></tr>
           <tr><td>Coca</td><td>Keeps the Mac awake</td><td>under 1 MB</td><td>macOS 14</td><td><code>./install.sh</code></td></tr>
         </tbody>
       </table>

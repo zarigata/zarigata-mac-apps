@@ -37,6 +37,45 @@ struct ScanReliabilityTests {
         #expect(progress.value == 5) // the root listing was reported before stopping
     }
 
+    @Test func droppedVolumeIsNeverWrittenTo() async throws {
+        // A real second volume: unmounting it leaves a plain folder, as a dropped share does.
+        let base = TestUtils.makeTempDir("volume")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let mount = base.appendingPathComponent("mnt"), image = base.appendingPathComponent("v.dmg")
+        try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
+        #expect(try await TestUtils.hdiutil(["create", "-size", "8m", "-fs", "HFS+", "-volname", "sftest", image.path]) == 0)
+        #expect(try await TestUtils.hdiutil(["attach", image.path, "-nobrowse", "-mountpoint", mount.path]) == 0)
+        let file = base.appendingPathComponent("f.txt")
+        try TestUtils.write("data", to: file)
+        let backend = LocalBackend(root: mount)
+        try await backend.connect()
+        try await backend.upload(file, to: "a.txt", resumeOffset: 0) { _ in }
+        try await backend.commitPartial("a.txt")
+        #expect(try await TestUtils.hdiutil(["detach", mount.path, "-force"]) == 0)
+        try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
+
+        await #expect(throws: BackendError.notConnected) {
+            try await backend.upload(file, to: "b.txt", resumeOffset: 0) { _ in }
+            try await backend.commitPartial("b.txt")
+        }
+        #expect(!FileManager.default.fileExists(atPath: mount.appendingPathComponent("b.txt").path))
+        await #expect(throws: BackendError.notConnected) { try await backend.connect() }
+    }
+
+    @Test func incompleteDestinationListingIsAnError() throws {
+        let root = TestUtils.makeTempDir("unreadable")
+        let locked = root.appendingPathComponent("locked")
+        try TestUtils.write("x", to: locked.appendingPathComponent("f.txt"))
+        chmod(locked.path, 0)
+        defer { chmod(locked.path, 0o755); try? FileManager.default.removeItem(at: root) }
+        var reported: [String] = []
+        _ = try LocalScanner.scan(root: root, excludedPatterns: [], onUnreadable: { path, _ in reported.append(path) })
+        #expect(reported == ["locked"])
+        #expect(throws: POSIXError.self) {
+            _ = try LocalScanner.scan(root: root, excludedPatterns: [], onUnreadable: { _, _ in throw POSIXError(.EIO) })
+        }
+    }
+
     @Test func lastMountUserUnmounts() {
         let path = "/tmp/syncfoldr-test-\(UUID().uuidString)"
         #expect(SMBBackend.addUser(path) == 0)   // first user: may clean a stale mount

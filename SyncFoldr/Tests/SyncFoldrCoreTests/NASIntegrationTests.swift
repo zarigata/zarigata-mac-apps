@@ -2,14 +2,14 @@ import Foundation
 import Testing
 @testable import SyncFoldrCore
 
-/// Live two-way sync against a real SMB share. Opt-in:
+/// Live backup against a real SMB share. Opt-in:
 /// `SYNCFOLDR_NAS=host/share[/user] swift test --filter NAS` (guest when no user and no Keychain password).
 @Suite("NAS integration")
 @MainActor
 struct NASIntegrationTests {
     static let target = ProcessInfo.processInfo.environment["SYNCFOLDR_NAS"]
 
-    @Test(.enabled(if: target != nil)) func twoWaySyncOverSMB() async throws {
+    @Test(.enabled(if: target != nil)) func backupOverSMB() async throws {
         let parts = try #require(Self.target).split(separator: "/").map(String.init)
         let sub = "syncfoldr-test-\(UUID().uuidString.prefix(8))"
         let config = SMBConfig(host: parts[0], share: parts[1],
@@ -21,7 +21,7 @@ struct NASIntegrationTests {
         try TestUtils.write(String(repeating: "x", count: 3_000_000), to: f.src("big/blob.bin"))
         let job = SyncJob(name: "NAS", sourcePath: f.sourceDir.path,
                           destination: Destination(kind: .smb, smb: config),
-                          options: JobOptions(keepDeletedVersions: false))
+                          options: JobOptions(pullDestinationEdits: true))
         try f.store.upsert(job)
         await f.runAndWait(job)
 
@@ -40,7 +40,7 @@ struct NASIntegrationTests {
 
         try await remote.connect()
         let after = try await remote.listTree().filter { !$0.isDirectory }.map(\.relativePath).sorted()
-        #expect(after == ["b.txt", "big/blob.bin"])
+        #expect(after == ["a.txt", "b.txt", "big/blob.bin"])  // deleted on the Mac, kept on the NAS
         try? FileManager.default.removeItem(at: remoteRoot)
         await remote.disconnect()
     }

@@ -46,7 +46,7 @@ struct SettingsView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                Text("Two-way folder sync between this Mac and a local folder, an SMB share or an SFTP host. Conflicts are saved, deletions go to trash, and every transfer is checksum-verified.")
+                Text("Backs up folders from this Mac to another disk, a NAS or an SFTP host. It never deletes files on either side, and keeps the old version of anything it replaces.")
                     .font(Theme.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -113,7 +113,7 @@ struct SettingsView: View {
                         .truncationMode(.middle)
                         .help(model.store.baseDirectory.path)
                 }
-                Text("Holds jobs.json, sync manifests, SMB mount points and local trash.")
+                Text("Holds jobs.json, backup records, SMB mount points and old versions of files replaced on this Mac.")
                     .font(Theme.ui(11))
                     .foregroundStyle(Theme.textMuted)
                 HStack(spacing: 8) {

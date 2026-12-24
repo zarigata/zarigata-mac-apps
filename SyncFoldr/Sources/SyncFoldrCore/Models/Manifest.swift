@@ -17,6 +17,8 @@ public struct ManifestEntry: Codable, Hashable, Sendable {
 public struct SyncManifest: Codable, Sendable, Equatable {
     public var jobID: UUID
     public var lastSyncedAt: Date?
+    /// Last time the destination was walked end to end. Between walks this record stands in for it.
+    public var lastFullScanAt: Date?
     public var source: [String: ManifestEntry]       // keyed by relativePath
     public var destination: [String: ManifestEntry]  // keyed by relativePath
 

@@ -16,6 +16,19 @@ public final class SyncCoordinator: ObservableObject {
     /// Entries seen so far while a preview or run walks the destination; nil when not scanning.
     @Published public private(set) var scanCountByJob: [UUID: Int] = [:]
 
+    /// Files known to be on the destination, from the saved record.
+    @Published public private(set) var safeByJob: [UUID: SafeTotals] = [:]
+
+    public struct SafeTotals: Equatable, Sendable {
+        public var files = 0
+        public var bytes: Int64 = 0
+
+        init(_ manifest: SyncManifest) {
+            files = manifest.destination.count
+            bytes = manifest.destination.values.reduce(0) { $0 + $1.size }
+        }
+    }
+
     public let store: JobStore
 
     private var activeRuns: [UUID: RunHandle] = [:]
@@ -78,38 +91,54 @@ public final class SyncCoordinator: ObservableObject {
         log(jobID: jobID, level: .warning, "Cancel requested")
     }
 
+    /// Fills `safeByJob` from disk, so the app can say what is backed up before the first run.
+    public func loadSafeTotals() async {
+        let store = store
+        for id in store.jobs.map(\.id) where safeByJob[id] == nil {
+            let totals = await Task.detached { SafeTotals(store.loadManifest(for: id)) }.value
+            if safeByJob[id] == nil { safeByJob[id] = totals }
+        }
+    }
+
     // MARK: - Plan preview
 
     /// Dry scan + plan only. Connects the backend (mounts SMB), never writes files.
     public func previewPlan(for job: SyncJob) async throws -> SyncPlan {
         try PathValidator.validate(sourcePath: job.sourcePath, destination: job.destination)
         let sourceURL = URL(fileURLWithPath: (job.sourcePath as NSString).expandingTildeInPath).standardizedFileURL
-        let sourceEntries = try await LocalScanner.scanInBackground(root: sourceURL, excludedPatterns: job.options.excludedPatterns)
+        let sourceEntries = try await LocalScanner.scanInBackground(root: sourceURL, excludedPatterns: job.options.excludedPatterns,
+                                                                       progress: scanCounter(jobID: job.id)).entries
         let backend = try BackendFactory.make(for: job.destination)
         attachScanCounter(to: backend, jobID: job.id)
         defer { scanCountByJob[job.id] = nil }
         try await backend.connect()
         defer { disconnectInBackground(backend) }
         let destEntries = try await backend.listTree(excluding: job.options.excludedPatterns)
-        let manifest = store.loadManifest(for: job.id)
-        let plan = SyncPlanner.plan(
-            jobID: job.id,
-            source: sourceEntries,
-            destination: destEntries,
-            manifest: manifest,
-            options: job.options,
-            sourcePath: sourceURL.path,
-            destinationPath: localDestinationPath(job.destination)
-        )
+        let store = store
+        let destinationPath = localDestinationPath(job.destination)
+        let plan = await Task.detached {
+            SyncPlanner.plan(
+                jobID: job.id,
+                source: sourceEntries,
+                destination: destEntries,
+                manifest: store.loadManifest(for: job.id),
+                options: job.options,
+                sourcePath: sourceURL.path,
+                destinationPath: destinationPath
+            )
+        }.value
         plansByJob[job.id] = plan
         return plan
     }
 
-    /// Publishes the destination scan count, at most four times a second.
     private func attachScanCounter(to backend: SyncBackend, jobID: UUID) {
-        guard let cancellable = backend as? CancellableTransferBackend else { return }
+        (backend as? CancellableTransferBackend)?.scanProgress = scanCounter(jobID: jobID)
+    }
+
+    /// Publishes a scan's running count, at most four times a second.
+    private func scanCounter(jobID: UUID) -> @Sendable (Int) -> Void {
         let gate = ScanTickGate()
-        cancellable.scanProgress = { [weak self] count in
+        return { [weak self] count in
             guard gate.shouldTick() else { return }
             Task { @MainActor [weak self] in self?.scanCountByJob[jobID] = count }
         }
@@ -148,9 +177,9 @@ public final class SyncCoordinator: ObservableObject {
 
     // MARK: - Full sync
 
-    /// Full sync: measures the link, plans, transfers with retries, resolves conflicts, moves
-    /// deletions to trash when enabled, updates manifest and job.lastRunAt, updates state and logs.
-    public func run(job: SyncJob, dryRun: Bool = false) async {
+    /// One backup run: measures the link, plans, copies with retries, records progress and logs.
+    /// Usually trusts the saved record of the destination; `fullCheck` walks the destination instead.
+    public func run(job: SyncJob, dryRun: Bool = false, fullCheck: Bool = false) async {
         guard !isRunning(jobID: job.id) else {
             log(jobID: job.id, level: .warning, "Sync already running; ignoring duplicate request.")
             return
@@ -224,24 +253,52 @@ public final class SyncCoordinator: ObservableObject {
             // 3. Scan both trees.
             progress.phase = .scanning
             progressByJob[job.id] = progress
-            let sourceEntries = try await LocalScanner.scanInBackground(root: sourceURL, excludedPatterns: job.options.excludedPatterns)
-            let destEntries = try await backend.listTree(excluding: job.options.excludedPatterns)
+            let (sourceEntries, unreadable) = try await LocalScanner.scanInBackground(
+                root: sourceURL, excludedPatterns: job.options.excludedPatterns,
+                shouldStop: { control.isCancelled }, progress: scanCounter(jobID: job.id))
+            if !unreadable.isEmpty {
+                log(jobID: job.id, level: .warning,
+                    "\(unreadable.count) item(s) on this Mac could not be read, or share a name, and are not backed up: " +
+                    unreadable.prefix(5).joined(separator: ", "))
+            }
+            let store = store
+            let saved = await Task.detached { store.loadManifest(for: job.id) }.value
+            var trustRecord = false
+            if !fullCheck && !dryRun {
+                trustRecord = await Self.recordIsTrustworthy(saved, options: job.options, backend: backend)
+            }
+            let destEntries = trustRecord
+                ? saved.destination.values.map { FileEntry(relativePath: $0.relativePath, size: $0.size, modified: $0.modified) }
+                : try await backend.listTree(excluding: job.options.excludedPatterns)
             scanCountByJob[job.id] = nil
 
             // 4. Plan.
             progress.phase = .planning
             progress.message = "Planning…"
             progressByJob[job.id] = progress
-            let manifest = store.loadManifest(for: job.id)
-            let plan = SyncPlanner.plan(
-                jobID: job.id,
-                source: sourceEntries,
-                destination: destEntries,
-                manifest: manifest,
-                options: job.options,
-                sourcePath: sourceURL.path,
-                destinationPath: localDestinationPath(job.destination)
-            )
+            let destinationPath = localDestinationPath(job.destination)
+            let (plan, manifest) = try await Task.detached { [trustRecord] in
+                let plan = SyncPlanner.plan(
+                    jobID: job.id,
+                    source: sourceEntries,
+                    destination: destEntries,
+                    manifest: saved,
+                    options: job.options,
+                    sourcePath: sourceURL.path,
+                    destinationPath: destinationPath
+                )
+                var manifest = saved
+                if !dryRun && !trustRecord {
+                    // Saved before copying, so an interrupted run neither re-walks nor re-compares.
+                    Self.recordUnchangedBaseline(source: sourceEntries, destination: destEntries,
+                                                 manifest: &manifest, options: job.options)
+                    manifest.lastFullScanAt = Date()
+                    if plan.actions.isEmpty { manifest.lastSyncedAt = Date() }
+                    try store.saveManifest(manifest, for: job.id)
+                }
+                return (plan, manifest)
+            }.value
+            safeByJob[job.id] = SafeTotals(manifest)
             plansByJob[job.id] = plan
             progress.totalFiles = plan.actions.count
             progress.totalBytes = plan.totalBytes
@@ -255,7 +312,7 @@ public final class SyncCoordinator: ObservableObject {
 
             if dryRun {
                 progress.phase = .completed
-                progress.message = plan.actions.isEmpty ? "Already in sync." : "Plan ready: \(plan.actions.count) action(s)."
+                progress.message = plan.actions.isEmpty ? "Everything is backed up." : "Plan ready: \(plan.actions.count) action(s)."
                 progress.error = nil
                 progressByJob[job.id] = progress
                 log(jobID: job.id, level: .info, "Dry run complete (no files changed).")
@@ -263,20 +320,14 @@ public final class SyncCoordinator: ObservableObject {
             }
 
             if plan.actions.isEmpty {
-                // First run on identical trees records the baseline without copying.
-                var updatedManifest = manifest
-                recordUnchangedBaseline(source: sourceEntries, destination: destEntries,
-                                        manifest: &updatedManifest, options: job.options, keepExisting: true)
-                updatedManifest.lastSyncedAt = Date()
-                try? store.saveManifest(updatedManifest, for: job.id)
                 markJobRun(job)
                 progress.phase = .completed
                 progress.completedFiles = 0
                 progress.transferredBytes = 0
-                progress.message = "Already in sync."
+                progress.message = "Everything is backed up."
                 progress.error = nil
                 progressByJob[job.id] = progress
-                log(jobID: job.id, level: .info, "Already in sync.")
+                log(jobID: job.id, level: .info, "Everything is backed up.")
                 return
             }
 
@@ -288,6 +339,7 @@ public final class SyncCoordinator: ObservableObject {
                                manifest: manifest,
                                sourceEntries: sourceEntries,
                                destinationEntries: destEntries,
+                               saveManifestAtEnd: !trustRecord,
                                profile: profile,
                                control: control,
                                progress: &progress)
@@ -309,12 +361,13 @@ public final class SyncCoordinator: ObservableObject {
                          manifest: SyncManifest,
                          sourceEntries: [FileEntry],
                          destinationEntries: [FileEntry],
+                         saveManifestAtEnd: Bool,
                          profile: LinkProfile?,
                          control: RunControl,
                          progress: inout TransferProgress) async throws {
         let jobID = job.id
-        let sourceByPath = Dictionary(uniqueKeysWithValues: sourceEntries.map { ($0.relativePath, $0) })
-        let destByPath = Dictionary(uniqueKeysWithValues: destinationEntries.map { ($0.relativePath, $0) })
+        let sourceByPath = Dictionary(sourceEntries.map { ($0.relativePath, $0) }, uniquingKeysWith: { $1 })
+        let destByPath = Dictionary(destinationEntries.map { ($0.relativePath, $0) }, uniquingKeysWith: { $1 })
 
         // Worker count from manual override or link profile (clamped 1...8).
         let workerCount: Int
@@ -352,12 +405,14 @@ public final class SyncCoordinator: ObservableObject {
                                                        totalBytes: plan.totalBytes)
         let worker = TransferWorker(backend: backend, sourceRoot: jobSourceURL, control: control,
                                     verifyChecksums: job.options.verifyChecksums)
-        let manifestBox = ManifestBox(manifest: manifest)
-        let keepDeleted = job.options.keepDeletedVersions
+        let manifestBox = ManifestBox(manifest: manifest,
+                                      journal: AppPaths.manifestJournal(for: jobID, in: store.baseDirectory))
+        let stamp = Trash.timestampString(runDate)
         let baseDirectory = store.baseDirectory
 
         progress.phase = .transferring
         progress.message = nil
+        progress.transferStartedAt = Date()
         progressByJob[jobID] = progress
 
         // Throughput sampler: one 1 s sample per interval, capped at 120.
@@ -384,10 +439,10 @@ public final class SyncCoordinator: ObservableObject {
             }
         }
 
-        // Aggregated progress publisher: ~10 Hz.
+        // Aggregated progress publisher: 2 Hz, each update redraws the window.
         let publisher = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 100_000_000)
+                try? await Task.sleep(nanoseconds: 500_000_000)
                 if Task.isCancelled { break }
                 guard let self else { break }
                 let snapshot = await progressActor.snapshot()
@@ -405,7 +460,8 @@ public final class SyncCoordinator: ObservableObject {
             publisher.cancel()
         }
 
-        var pending = plan.actions
+        var pending = Self.sendOrder(plan.actions, sourceByPath: sourceByPath, now: runDate)
+        var connectionLosses: [String: Int] = [:]
         var failedFiles: [String] = []
         var conflicts: [ConflictInfo] = []
 
@@ -414,17 +470,19 @@ public final class SyncCoordinator: ObservableObject {
 
             var nextIndex = 0
             var interrupted: [SyncAction] = []
+            var lostConnection = false
+            var fatal: Error?
 
             try await withThrowingTaskGroup(of: ActionOutcome.self) { group in
                 func enqueueNext() -> Bool {
-                    guard nextIndex < pending.count, !control.shouldInterrupt() else { return false }
+                    guard nextIndex < pending.count, !control.shouldInterrupt(), !lostConnection, fatal == nil else { return false }
                     let action = pending[nextIndex]
                     nextIndex += 1
                     group.addTask { [self] in
                         do {
                             try await control.checkpoint()
                         } catch {
-                            return ActionOutcome(action: action, success: false, cancelled: true, message: nil)
+                            return ActionOutcome(action: action, success: false, cancelled: true)
                         }
                         return await self.perform(action: action,
                                                   job: job,
@@ -437,7 +495,7 @@ public final class SyncCoordinator: ObservableObject {
                                                   manifestBox: manifestBox,
                                                   progressActor: progressActor,
                                                   control: control,
-                                                  keepDeleted: keepDeleted,
+                                                  stamp: stamp,
                                                   baseDirectory: baseDirectory)
                     }
                     return true
@@ -450,6 +508,14 @@ public final class SyncCoordinator: ObservableObject {
                     inFlight -= 1
                     if outcome.cancelled {
                         interrupted.append(outcome.action)
+                    } else if let error = outcome.error, Self.isDiskFull(error) {
+                        fatal = DestinationFullError()
+                    } else if let error = outcome.error, Self.isConnectionLoss(error),
+                              connectionLosses[outcome.action.relativePath, default: 0] < 3 {
+                        // Retried after reconnecting. Capped, so one unreadable file cannot loop forever.
+                        connectionLosses[outcome.action.relativePath, default: 0] += 1
+                        interrupted.append(outcome.action)
+                        lostConnection = true
                     } else if outcome.success {
                         if let conflict = outcome.conflict {
                             conflicts.append(conflict)
@@ -460,17 +526,22 @@ public final class SyncCoordinator: ObservableObject {
                     } else {
                         failedFiles.append(outcome.action.relativePath)
                         log(jobID: jobID, level: .error,
-                            "Failed \(outcome.action.relativePath): \(outcome.message ?? "unknown error")")
+                            "Failed \(outcome.action.relativePath): \(outcome.error?.localizedDescription ?? "unknown error")")
                     }
-                    if !control.shouldInterrupt() {
-                        _ = enqueueNext()
-                    }
+                    if enqueueNext() { inFlight += 1 }
                 }
             }
 
             if control.isCancelled { break }
 
+            if let fatal { throw fatal }
+
             let remaining = nextIndex < pending.count ? Array(pending[nextIndex...]) : []
+
+            if lostConnection {
+                await waitForDestination(backend, job: job, control: control, progress: &progress)
+                if control.isCancelled { break }
+            }
 
             if control.isPaused {
                 progress.phase = .paused
@@ -509,38 +580,126 @@ public final class SyncCoordinator: ObservableObject {
         }
 
         if control.isCancelled {
-            // Persist completed work; partials stay for resume.
-            let manifestToSave = await manifestBox.snapshot()
-            try? store.saveManifest(manifestToSave, for: jobID)
+            // Completed work is already in the journal; partials stay for resume.
+            safeByJob[jobID] = SafeTotals(await manifestBox.snapshot())
             progress.phase = .failed
             progress.message = "Cancelled."
             progress.error = "Cancelled"
             progressByJob[jobID] = progress
-            log(jobID: jobID, level: .warning, "Sync cancelled; partial files kept for resume.")
+            log(jobID: jobID, level: .warning, "Backup cancelled; partial files kept for resume.")
             return
         }
 
-        // Record baseline entries for untouched identical files, then persist the manifest.
         var finalManifest = await manifestBox.snapshot()
-        recordUnchangedBaseline(source: sourceEntries, destination: destinationEntries,
-                                manifest: &finalManifest, options: job.options, keepExisting: true)
+        safeByJob[jobID] = SafeTotals(finalManifest)
         if failedFiles.isEmpty {
             finalManifest.lastSyncedAt = Date()
+            plansByJob[jobID] = nil  // done: nothing in it is left to copy
             progress.phase = .completed
-            progress.message = "Synced \(progress.completedFiles) file(s)."
+            progress.message = "Backed up \(progress.completedFiles) file(s)."
             progress.error = nil
             progressByJob[jobID] = progress
             markJobRun(job)
-            log(jobID: jobID, level: .info, "Sync completed: \(progress.completedFiles) file(s) transferred.")
+            log(jobID: jobID, level: .info, "Backup completed: \(progress.completedFiles) file(s) copied.")
         } else {
             progress.phase = .failed
             progress.message = "Completed with \(failedFiles.count) error(s)."
             let preview = failedFiles.prefix(5).joined(separator: ", ")
             progress.error = "\(failedFiles.count) file(s) failed: \(preview)"
             progressByJob[jobID] = progress
-            log(jobID: jobID, level: .error, "Sync completed with \(failedFiles.count) failed file(s).")
+            log(jobID: jobID, level: .error, "Backup finished with \(failedFiles.count) failed file(s).")
         }
-        try? store.saveManifest(finalManifest, for: jobID)
+        // A short run is already in the journal: rewriting a large manifest for it would be waste.
+        if saveManifestAtEnd {
+            let store = store, manifest = finalManifest
+            await Task.detached { try? store.saveManifest(manifest, for: jobID) }.value
+        }
+    }
+
+    // MARK: - Order, trust and reconnecting
+
+    struct DestinationFullError: LocalizedError {
+        var errorDescription: String? {
+            "The destination is full. Everything already backed up is safe; free some space and run it again."
+        }
+    }
+
+    /// Recently edited files first, then small before large, so the work most likely to be
+    /// missed is safe early even when the whole backup takes days.
+    nonisolated static func sendOrder(_ actions: [SyncAction], sourceByPath: [String: FileEntry], now: Date) -> [SyncAction] {
+        let recent = now.addingTimeInterval(-30 * 86_400)
+        let keyed = actions.map { ($0, (sourceByPath[$0.relativePath]?.modified ?? .distantPast) > recent) }
+        return keyed.sorted { a, b in
+            a.1 != b.1 ? a.1 : a.0.byteSize < b.0.byteSize
+        }.map(\.0)
+    }
+
+    /// Walking a slow NAS can take hours, so for a week the saved record stands in for it, as long
+    /// as a few random files are still there. Two-way jobs always look: edits there must be seen.
+    nonisolated static func recordIsTrustworthy(_ manifest: SyncManifest, options: JobOptions,
+                                                backend: SyncBackend) async -> Bool {
+        guard !(options.pullDestinationEdits ?? false), !manifest.destination.isEmpty,
+              let scanned = manifest.lastFullScanAt, Date().timeIntervalSince(scanned) < 7 * 86_400,
+              let provider = backend as? BackendMetadataProviding else { return false }
+        for entry in manifest.destination.values.shuffled().prefix(8) {
+            guard await provider.statEntry(for: entry.relativePath)?.size == entry.size else { return false }
+        }
+        return true
+    }
+
+    nonisolated static func isDiskFull(_ error: Error) -> Bool {
+        matches(error) { $0.domain == NSPOSIXErrorDomain && [ENOSPC, EDQUOT].contains(Int32($0.code)) }
+    }
+
+    /// Errors that mean the destination went away rather than that one file is bad.
+    nonisolated static func isConnectionLoss(_ error: Error) -> Bool {
+        if let error = error as? BackendError {
+            switch error {
+            case .notConnected, .missingPartial, .sftpAuth: return true
+            case let .processFailed(_, status, _): return status == 255  // ssh's own failures
+            default: return false
+            }
+        }
+        let codes: Set<Int32> = [EIO, ENXIO, ENODEV, ETIMEDOUT, ENOTCONN, ECONNRESET, ECONNABORTED, ECONNREFUSED,
+                                 EPIPE, ESTALE, EHOSTDOWN, EHOSTUNREACH, ENETDOWN, ENETUNREACH, ENETRESET]
+        return matches(error) { $0.domain == NSPOSIXErrorDomain && codes.contains(Int32($0.code)) }
+    }
+
+    /// Tests an error and the errors it wraps.
+    nonisolated private static func matches(_ error: Error, _ test: (NSError) -> Bool) -> Bool {
+        var current: NSError? = error as NSError
+        while let ns = current {
+            if test(ns) { return true }
+            current = ns.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+
+    /// Reconnects, waiting longer after each failure (5 s up to 5 min), until it works or the user cancels.
+    private func waitForDestination(_ backend: SyncBackend, job: SyncJob, control: RunControl,
+                                    progress: inout TransferProgress) async {
+        progress.phase = .waiting
+        progress.message = "The destination stopped answering. Waiting for it, then carrying on."
+        progress.currentFile = nil
+        progressByJob[job.id] = progress
+        log(jobID: job.id, level: .warning, "Lost the connection; will keep trying.")
+        var delay = 5.0
+        while !control.isCancelled {
+            await backend.disconnect()
+            do {
+                try await backend.connect()
+                break
+            } catch {
+                let until = Date().addingTimeInterval(delay)
+                while Date() < until, !control.isCancelled { try? await Task.sleep(nanoseconds: 250_000_000) }
+                delay = min(delay * 2, 300)
+            }
+        }
+        guard !control.isCancelled else { return }
+        log(jobID: job.id, level: .info, "Reconnected, carrying on.")
+        progress.phase = .transferring
+        progress.message = nil
+        progressByJob[job.id] = progress
     }
 
     // MARK: - Action execution
@@ -549,7 +708,7 @@ public final class SyncCoordinator: ObservableObject {
         let action: SyncAction
         let success: Bool
         let cancelled: Bool
-        let message: String?
+        var error: Error? = nil
         var conflict: ConflictInfo? = nil
     }
 
@@ -564,18 +723,18 @@ public final class SyncCoordinator: ObservableObject {
                          manifestBox: ManifestBox,
                          progressActor: TransferProgressAggregator,
                          control: RunControl,
-                         keepDeleted: Bool,
+                         stamp: String,
                          baseDirectory: URL) async -> ActionOutcome {
         let rel = action.relativePath
         // Path safety: every action path must stay inside its root.
         guard PathValidator.isSafeRelativePath(rel) else {
-            return ActionOutcome(action: action, success: false, cancelled: false, message: "Unsafe relative path")
+            return ActionOutcome(action: action, success: false, cancelled: false, error: BackendError.invalidRelativePath(rel))
         }
         let localURL: URL
         do {
             localURL = try PathValidator.resolve(relativePath: rel, under: jobSourceURL)
         } catch {
-            return ActionOutcome(action: action, success: false, cancelled: false, message: error.localizedDescription)
+            return ActionOutcome(action: action, success: false, cancelled: false, error: error)
         }
 
         await progressActor.setCurrentFile(rel)
@@ -583,66 +742,56 @@ public final class SyncCoordinator: ObservableObject {
             try await control.checkpoint()
         } catch {
             await progressActor.clearCurrentFile()
-            return ActionOutcome(action: action, success: false, cancelled: true, message: nil)
+            return ActionOutcome(action: action, success: false, cancelled: true)
         }
 
         let baseOffset = await progressActor.fileBase(for: rel)
+        let archive = Trash.destinationTrashRelativePath(jobName: job.name, timestamp: stamp, relativePath: rel)
+        let keepOldLocal: (URL) throws -> Void = {
+            try Trash.keepLocalVersion(of: $0, baseDirectory: baseDirectory, jobID: job.id,
+                                       timestamp: stamp, relativePath: rel)
+        }
 
         do {
             switch action.kind {
             case .copyToDestination:
                 guard let src = sourceByPath[rel] else { throw BackendError.missingFile(rel) }
-                let outcome = try await worker.upload(relativePath: rel) { [progressActor] written in
+                // Only the date changed (git checkout, touch, unzip): note the new date, send nothing.
+                if let (oldSource, oldDest) = await manifestBox.entry(rel), !oldSource.sha256.isEmpty,
+                   oldSource.size == src.size, let dst = destByPath[rel],
+                   !SyncPlanner.isChanged(dst, from: oldDest),
+                   await worker.localContentMatches(rel, sha256: oldSource.sha256) {
+                    await manifestBox.set(source: ManifestEntry(relativePath: rel, size: src.size,
+                                                                modified: src.modified, sha256: oldSource.sha256),
+                                          destination: oldDest)
+                    await progressActor.completeFile(rel: rel, bytes: src.size, base: baseOffset)
+                    return ActionOutcome(action: action, success: true, cancelled: false)
+                }
+                let outcome = try await worker.upload(relativePath: rel, archiveTo: archive) { [progressActor] written in
                     Task { await progressActor.updateFileBytes(rel: rel, base: baseOffset, written: written) }
                 }
                 let sourceEntry = ManifestEntry(relativePath: rel, size: src.size,
                                                 modified: src.modified, sha256: outcome.sha256)
                 let destEntry = ManifestEntry(relativePath: rel, size: outcome.size,
                                               modified: outcome.modified, sha256: outcome.sha256)
-                await manifestBox.set(relativePath: rel, source: sourceEntry, destination: destEntry)
+                await manifestBox.set(source: sourceEntry, destination: destEntry)
                 await progressActor.completeFile(rel: rel, bytes: outcome.size, base: baseOffset)
-                return ActionOutcome(action: action, success: true, cancelled: false, message: nil)
+                return ActionOutcome(action: action, success: true, cancelled: false)
 
             case .copyToSource:
                 guard let expected = destByPath[rel] else {
                     throw BackendError.missingFile(rel)
                 }
-                let outcome = try await worker.download(rel, expected: expected) { [progressActor] written in
+                let outcome = try await worker.download(rel, expected: expected, keepOldVersion: keepOldLocal) { [progressActor] written in
                     Task { await progressActor.updateFileBytes(rel: rel, base: baseOffset, written: written) }
                 }
                 let sourceEntry = ManifestEntry(relativePath: rel, size: outcome.size,
                                                 modified: expected.modified, sha256: outcome.sha256)
                 let destEntry = ManifestEntry(relativePath: rel, size: outcome.size,
                                               modified: expected.modified, sha256: outcome.sha256)
-                await manifestBox.set(relativePath: rel, source: sourceEntry, destination: destEntry)
+                await manifestBox.set(source: sourceEntry, destination: destEntry)
                 await progressActor.completeFile(rel: rel, bytes: outcome.size, base: baseOffset)
-                return ActionOutcome(action: action, success: true, cancelled: false, message: nil)
-
-            case .deleteOnDestination:
-                let stamp = Trash.timestampString(Date())
-                if keepDeleted {
-                    let trashRel = Trash.destinationTrashRelativePath(jobName: job.name, timestamp: stamp, relativePath: rel)
-                    try await backend.moveItem(from: rel, to: trashRel)
-                } else {
-                    try await backend.removeItem(rel)
-                }
-                await manifestBox.remove(relativePath: rel)
-                await progressActor.completeFile(rel: rel, bytes: 0, base: baseOffset)
-                return ActionOutcome(action: action, success: true, cancelled: false, message: nil)
-
-            case .deleteOnSource:
-                if FileManager.default.fileExists(atPath: localURL.path) {
-                    if keepDeleted {
-                        let stamp = Trash.timestampString(Date())
-                        try Trash.moveLocalSourceFile(from: localURL, baseDirectory: baseDirectory,
-                                                      jobID: job.id, timestamp: stamp, relativePath: rel)
-                    } else {
-                        try FileManager.default.removeItem(at: localURL)
-                    }
-                }
-                await manifestBox.remove(relativePath: rel)
-                await progressActor.completeFile(rel: rel, bytes: 0, base: baseOffset)
-                return ActionOutcome(action: action, success: true, cancelled: false, message: nil)
+                return ActionOutcome(action: action, success: true, cancelled: false)
 
             case .conflict:
                 return try await performConflict(action: action,
@@ -658,14 +807,21 @@ public final class SyncCoordinator: ObservableObject {
                                                  manifestBox: manifestBox,
                                                  progressActor: progressActor,
                                                  baseOffset: baseOffset,
+                                                 archive: archive,
+                                                 keepOldLocal: keepOldLocal,
                                                  control: control)
             }
         } catch is SyncCancelledError {
             await progressActor.clearCurrentFile()
-            return ActionOutcome(action: action, success: false, cancelled: true, message: nil)
+            return ActionOutcome(action: action, success: false, cancelled: true)
         } catch {
             await progressActor.clearCurrentFile()
-            return ActionOutcome(action: action, success: false, cancelled: false, message: error.localizedDescription)
+            if action.kind == .copyToDestination, FSUtility.isMissing(atPath: localURL.path) {
+                // Deleted on this Mac since the scan: normal during a long backup, not a failure.
+                await progressActor.completeFile(rel: rel, bytes: action.byteSize, base: baseOffset)
+                return ActionOutcome(action: action, success: true, cancelled: false)
+            }
+            return ActionOutcome(action: action, success: false, cancelled: false, error: error)
         }
     }
 
@@ -683,6 +839,8 @@ public final class SyncCoordinator: ObservableObject {
                                  manifestBox: ManifestBox,
                                  progressActor: TransferProgressAggregator,
                                  baseOffset: Int64,
+                                 archive: String,
+                                 keepOldLocal: (URL) throws -> Void,
                                  control: RunControl) async throws -> ActionOutcome {
         guard let src = sourceByPath[rel], let dst = destByPath[rel], let decision else {
             throw BackendError.missingFile(rel)
@@ -718,7 +876,7 @@ public final class SyncCoordinator: ObservableObject {
                 let hash = try FileHasher.sha256(of: sourceCopyURL)
                 let entry = ManifestEntry(relativePath: copyPath, size: dst.size,
                                           modified: dst.modified, sha256: hash)
-                await manifestBox.setEntry(relativePath: copyPath, source: entry, destination: entry)
+                await manifestBox.set(source: entry, destination: entry)
 
             case .source:
                 try await uploadVerified(localURL: localURL, to: copyPath, expectedSize: src.size,
@@ -734,7 +892,7 @@ public final class SyncCoordinator: ObservableObject {
                 let hash = try FileHasher.sha256(of: sourceCopyURL)
                 let entry = ManifestEntry(relativePath: copyPath, size: src.size,
                                           modified: src.modified, sha256: hash)
-                await manifestBox.setEntry(relativePath: copyPath, source: entry, destination: entry)
+                await manifestBox.set(source: entry, destination: entry)
             }
         }
 
@@ -743,7 +901,7 @@ public final class SyncCoordinator: ObservableObject {
         let destMainEntry: ManifestEntry
         switch decision.mainSide {
         case .source:
-            let outcome = try await worker.upload(relativePath: rel) { [progressActor] written in
+            let outcome = try await worker.upload(relativePath: rel, archiveTo: archive) { [progressActor] written in
                 Task { await progressActor.updateFileBytes(rel: rel, base: baseOffset, written: written) }
             }
             sourceMainEntry = ManifestEntry(relativePath: rel, size: src.size,
@@ -761,6 +919,7 @@ public final class SyncCoordinator: ObservableObject {
             }
             try FileManager.default.copyItem(at: dstLocalTemp, to: tempLocal)
             try FSUtility.fsyncFile(path: tempLocal.path)
+            try keepOldLocal(localURL)
             try FSUtility.atomicRename(from: tempLocal.path, to: localURL.path)
             FSUtility.setModificationDate(dst.modified, atPath: localURL.path)
             let hash = try FileHasher.sha256(of: localURL)
@@ -770,7 +929,7 @@ public final class SyncCoordinator: ObservableObject {
             destMainEntry = entry
         }
 
-        await manifestBox.set(relativePath: rel, source: sourceMainEntry, destination: destMainEntry)
+        await manifestBox.set(source: sourceMainEntry, destination: destMainEntry)
         await progressActor.completeFile(rel: rel, bytes: max(src.size, dst.size), base: baseOffset)
 
         let info = ConflictInfo(
@@ -782,7 +941,7 @@ public final class SyncCoordinator: ObservableObject {
             resolution: decision.resolutionLabel,
             savedAs: decision.conflictCopyRelativePath
         )
-        return ActionOutcome(action: action, success: true, cancelled: false, message: nil, conflict: info)
+        return ActionOutcome(action: action, success: true, cancelled: false, conflict: info)
     }
 
     /// Uploads `localURL` to `relativePath` on the backend partial -> verify -> commit, with retries.
@@ -826,23 +985,22 @@ public final class SyncCoordinator: ObservableObject {
 
     // MARK: - Manifest baseline helpers
 
-    private func recordUnchangedBaseline(source: [FileEntry],
+    nonisolated private static func recordUnchangedBaseline(source: [FileEntry],
                                          destination: [FileEntry],
                                          manifest: inout SyncManifest,
-                                         options: JobOptions,
-                                         keepExisting: Bool = false) {
+                                         options: JobOptions) {
         let matcher = ExcludeMatcher(patterns: options.excludedPatterns)
-        let sourceMap = Dictionary(uniqueKeysWithValues: source
+        let sourceMap = Dictionary(source
             .filter { !$0.isDirectory && !$0.isSymlink && !matcher.isExcluded(relativePath: $0.relativePath) }
-            .map { ($0.relativePath, $0) })
-        let destMap = Dictionary(uniqueKeysWithValues: destination
+            .map { ($0.relativePath, $0) }, uniquingKeysWith: { $1 })
+        let destMap = Dictionary(destination
             .filter { !$0.isDirectory && !$0.isSymlink && !matcher.isExcluded(relativePath: $0.relativePath) }
-            .map { ($0.relativePath, $0) })
+            .map { ($0.relativePath, $0) }, uniquingKeysWith: { $1 })
 
         // Baseline entries for identical files present on both sides.
         for (path, src) in sourceMap {
             guard let dst = destMap[path] else { continue }
-            if keepExisting, manifest.source[path] != nil || manifest.destination[path] != nil { continue }
+            if manifest.source[path] != nil || manifest.destination[path] != nil { continue }
             guard SyncPlanner.isSame(src, dst) else { continue }
             let entry = ManifestEntry(relativePath: path, size: src.size, modified: src.modified,
                                       sha256: manifest.source[path]?.sha256 ?? "")
@@ -851,12 +1009,10 @@ public final class SyncCoordinator: ObservableObject {
         }
 
         // Prune entries for paths absent from both trees.
-        if keepExisting {
-            let union = Set(manifest.source.keys).union(manifest.destination.keys)
-            for path in union where sourceMap[path] == nil && destMap[path] == nil {
-                manifest.source.removeValue(forKey: path)
-                manifest.destination.removeValue(forKey: path)
-            }
+        let union = Set(manifest.source.keys).union(manifest.destination.keys)
+        for path in union where sourceMap[path] == nil && destMap[path] == nil {
+            manifest.source.removeValue(forKey: path)
+            manifest.destination.removeValue(forKey: path)
         }
     }
 
@@ -870,7 +1026,7 @@ public final class SyncCoordinator: ObservableObject {
         current.bytesPerSecond = 0
         current.currentFile = nil
         progressByJob[jobID] = current
-        log(jobID: jobID, level: .error, "Sync failed: \(error.localizedDescription)")
+        log(jobID: jobID, level: .error, "Backup failed: \(error.localizedDescription)")
     }
 
     private func finalizeCancelled(jobID: UUID, base: inout TransferProgress) {
@@ -880,7 +1036,7 @@ public final class SyncCoordinator: ObservableObject {
         base.currentFile = nil
         base.bytesPerSecond = 0
         progressByJob[jobID] = base
-        log(jobID: jobID, level: .warning, "Sync cancelled; partial files kept for resume.")
+        log(jobID: jobID, level: .warning, "Backup cancelled; partial files kept for resume.")
     }
 
     private func markJobRun(_ job: SyncJob) {
@@ -910,7 +1066,7 @@ public final class SyncCoordinator: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard !self.isRunning(jobID: jobID) else { return }
-                await self.run(job: capturedJob)
+                await self.run(job: self.store.jobs.first { $0.id == jobID } ?? capturedJob)
             }
         }
         let fallback = job.options.fallbackScanSeconds
@@ -921,7 +1077,7 @@ public final class SyncCoordinator: ObservableObject {
                 // is not walked end to end without pause.
                 if let last = self.lastRunByJob[jobID],
                    Date().timeIntervalSince(last.end) < max(fallback, last.duration) { return }
-                await self.run(job: capturedJob)
+                await self.run(job: self.store.jobs.first { $0.id == jobID } ?? capturedJob)
             }
         }
         watchers[jobID] = watcher
@@ -961,27 +1117,23 @@ private final class RunHandle: @unchecked Sendable {
 private actor ManifestBox {
     private var manifest: SyncManifest
 
-    init(manifest: SyncManifest) {
+    private let journal: ManifestJournal
+
+    init(manifest: SyncManifest, journal: URL) {
         self.manifest = manifest
+        self.journal = ManifestJournal(url: journal)
     }
 
-    func set(relativePath: String, source: ManifestEntry, destination: ManifestEntry) {
-        var src = source; src.relativePath = relativePath
-        var dst = destination; dst.relativePath = relativePath
-        manifest.source[relativePath] = src
-        manifest.destination[relativePath] = dst
+    func entry(_ relativePath: String) -> (source: ManifestEntry, destination: ManifestEntry)? {
+        guard let source = manifest.source[relativePath],
+              let destination = manifest.destination[relativePath] else { return nil }
+        return (source, destination)
     }
 
-    func setEntry(relativePath: String, source: ManifestEntry, destination: ManifestEntry) {
-        var src = source; src.relativePath = relativePath
-        var dst = destination; dst.relativePath = relativePath
-        manifest.source[relativePath] = src
-        manifest.destination[relativePath] = dst
-    }
-
-    func remove(relativePath: String) {
-        manifest.source.removeValue(forKey: relativePath)
-        manifest.destination.removeValue(forKey: relativePath)
+    func set(source: ManifestEntry, destination: ManifestEntry) {
+        manifest.source[source.relativePath] = source
+        manifest.destination[source.relativePath] = destination
+        journal.append(source: source, destination: destination)
     }
 
     func snapshot() -> SyncManifest {

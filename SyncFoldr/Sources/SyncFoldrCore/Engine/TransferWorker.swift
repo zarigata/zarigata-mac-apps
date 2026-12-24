@@ -66,8 +66,10 @@ public final class TransferWorker {
     // MARK: - Upload (source -> destination)
 
     /// Transfers a local source file to the backend: partial upload (resumed) -> hash verify -> commit.
+    /// `archiveTo` is where a version already at `relativePath` is moved just before the new one lands.
     @discardableResult
     public func upload(relativePath: String,
+                       archiveTo: String,
                        progress: (@Sendable (Int64) -> Void)? = nil) async throws -> TransferOutcome {
         guard PathValidator.isSafeRelativePath(relativePath) else {
             throw BackendError.invalidRelativePath(relativePath)
@@ -118,6 +120,11 @@ public final class TransferWorker {
                     }
                 }
 
+                do {
+                    try await backend.moveItem(from: relativePath, to: archiveTo)
+                } catch BackendError.missingFile {
+                    // Nothing there yet.
+                }
                 try await backend.commitPartial(relativePath)
 
                 var finalModified = localModified
@@ -150,6 +157,7 @@ public final class TransferWorker {
     @discardableResult
     public func download(_ relativePath: String,
                          expected: FileEntry,
+                         keepOldVersion: (URL) throws -> Void,
                          progress: (@Sendable (Int64) -> Void)? = nil) async throws -> TransferOutcome {
         guard PathValidator.isSafeRelativePath(relativePath) else {
             throw BackendError.invalidRelativePath(relativePath)
@@ -200,6 +208,8 @@ public final class TransferWorker {
                     }
                 }
 
+                if FileManager.default.fileExists(atPath: finalURL.path) { try keepOldVersion(finalURL) }
+
                 // Atomic rename over the final source path, preserving the destination mtime so
                 // subsequent scans compare equal against the manifest.
                 do {
@@ -230,6 +240,12 @@ public final class TransferWorker {
     }
 
     // MARK: - Helpers
+
+    /// True when the local file still has this content (only its date changed).
+    func localContentMatches(_ relativePath: String, sha256: String) async -> Bool {
+        guard let url = try? PathValidator.resolve(relativePath: relativePath, under: sourceRoot) else { return false }
+        return (try? FileHasher.sha256(of: url)) == sha256
+    }
 
     func tempPartialURL(for relativePath: String, finalURL: URL) -> URL {
         // `.<name>.syncfoldr-part` next to the final file; excluded from scans by suffix.
